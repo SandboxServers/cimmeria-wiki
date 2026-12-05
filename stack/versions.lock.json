@@ -19,7 +19,7 @@
     }
   },
   "bundled_extensions": {
-    "AbuseFilter": true,
+    "AbuseFilter": false,
     "Scribunto": true
   }
 }
