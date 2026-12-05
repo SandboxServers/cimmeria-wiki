@@ -50,6 +50,15 @@ def _grants(permissions, scope):
     return isinstance(permissions, dict) and permissions.get(scope) == "write"
 
 
+def _jobs(data):
+    """Yield (job name, job mapping) for every job in a parsed workflow."""
+    jobs = data.get("jobs")
+    if isinstance(jobs, dict):
+        for name, job in jobs.items():
+            if isinstance(job, dict):
+                yield name, job
+
+
 def _check_file(path: Path) -> list[str]:
     name = path.name
     text = path.read_text(encoding="utf-8")
@@ -83,6 +92,12 @@ def _check_file(path: Path) -> list[str]:
             found.append(f"{name}: id-token: write is only allowed in release.yml")
         if _grants(value, "packages") and name != "image.yml":
             found.append(f"{name}: packages: write is only allowed in image.yml")
+
+    for job_name, job in _jobs(data):
+        # A job without its own permissions key inherits the top-level ones.
+        granted = job.get("permissions", data.get("permissions"))
+        if _grants(granted, "id-token") and _grants(granted, "contents"):
+            found.append(f"{name}: job {job_name} combines id-token: write with contents: write")
 
     for secret in SECRET.findall(text):
         if secret not in ALLOWED_SECRETS:

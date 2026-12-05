@@ -7,6 +7,30 @@ on:
         description: "Release tag to attach the signed manifest to"
         required: true
         type: string
+      image_digest:
+        description: "Image digest from the image workflow run, sha256:<64 hex>"
+        required: true
+        type: string
+      mediawiki_version:
+        description: "MediaWiki version shipped in the image"
+        required: true
+        type: string
+      extensions:
+        description: 'JSON object of extension name to 40-hex commit, e.g. {"Name":"<commit>"}'
+        required: true
+        type: string
+      bundle:
+        description: 'JSON object {"sha256": "<64 hex>", "path": "<path>"} for the bundle'
+        required: true
+        type: string
+      data_export:
+        description: 'JSON object {"version": "<str>", "sha256": "<64 hex>", "path": "<path>"}'
+        required: true
+        type: string
+      needs_update_php:
+        description: "Whether this release needs update.php run after deploy"
+        required: true
+        type: boolean
 
 permissions: {}
 
@@ -36,10 +60,33 @@ jobs:
       - name: Install dev requirements
         run: python -m pip install -r requirements-dev.txt
       - name: Build manifest
-        # TODO(WB-08): arguments assumed from WB-08's CLI; verify when WB-08 lands.
+        # Fields follow contract C6 (cimwiki-release/1) and WB-08's CLI: --out
+        # writes canonical bytes, no signing here. Context values come from the
+        # run; image digest, MediaWiki version, extensions, bundle and data export
+        # are required dispatch inputs because no earlier step produces them.
         env:
           PYTHONPATH: .
-        run: python -m wikilib.manifest build --output manifest.json
+          RELEASE_TAG: ${{ inputs.tag }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          IMAGE_DIGEST: ${{ inputs.image_digest }}
+          MEDIAWIKI_VERSION: ${{ inputs.mediawiki_version }}
+          EXTENSIONS_JSON: ${{ inputs.extensions }}
+          BUNDLE_JSON: ${{ inputs.bundle }}
+          DATA_EXPORT_JSON: ${{ inputs.data_export }}
+          NEEDS_UPDATE_PHP: ${{ inputs.needs_update_php }}
+        run: |
+          image=$(jq -cn --arg r "ghcr.io/${GITHUB_REPOSITORY,,}" --arg d "$IMAGE_DIGEST" \
+            '{repository: $r, digest: $d}')
+          python -m wikilib.manifest build --out manifest.json \
+            --field "release=$RELEASE_TAG" \
+            --field "created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --field "source_commit=$SOURCE_COMMIT" \
+            --field "image=$image" \
+            --field "mediawiki=$MEDIAWIKI_VERSION" \
+            --field "extensions=$EXTENSIONS_JSON" \
+            --field "bundle=$BUNDLE_JSON" \
+            --field "data_export=$DATA_EXPORT_JSON" \
+            --field "needs_update_php=$NEEDS_UPDATE_PHP"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign manifest (keyless)
         run: cosign sign-blob --yes --bundle manifest.json.bundle manifest.json

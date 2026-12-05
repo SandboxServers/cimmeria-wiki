@@ -61,6 +61,13 @@ class WorkflowPolicy(unittest.TestCase):
                             "        run: python -m pip install -r requirements-dev.txt")
         self.assertEqual(len(found), 1, found)
 
+    def test_id_token_with_contents_write_in_one_job_is_rejected(self):
+        # Grants contents: write to the manifest job, which already holds id-token: write.
+        found = self.mutate("release.yml", "      contents: read\n      packages: read",
+                            "      contents: write\n      packages: read")
+        self.assertEqual(found, [
+            "release.yml: job manifest combines id-token: write with contents: write"])
+
     def test_push_trigger_on_image_is_rejected(self):
         found = self.mutate("image.yml", "on:\n  workflow_dispatch:\n",
                             "on:\n  workflow_dispatch:\n  push:\n")
