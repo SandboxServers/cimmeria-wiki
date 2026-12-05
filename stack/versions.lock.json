@@ -1,0 +1,25 @@
+{
+  "mediawiki_image": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+  "mediawiki_version": "1.47.0",
+  "mediawiki_version_source": "image includes/Defines.php MW_VERSION; siteinfo check pending WB-09b",
+  "mariadb_image": "mariadb:11.4",
+  "nginx_image": "nginx:1.27-alpine",
+  "php_lint_image": "php:8.3-cli",
+  "extensions": {
+    "Moderation": {
+      "repo": "https://github.com/edwardspec/mediawiki-moderation",
+      "commit": "181170eb4bd874f7c471ad6cf06f189676429ea5",
+      "requires_mediawiki": ">= 1.43.0"
+    },
+    "Bucket": {
+      "repo": "https://github.com/weirdgloop/mediawiki-extensions-Bucket",
+      "commit": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "requires_mediawiki": ">= 1.45",
+      "requires_extensions": ["Scribunto"]
+    }
+  },
+  "bundled_extensions": {
+    "AbuseFilter": true,
+    "Scribunto": true
+  }
+}

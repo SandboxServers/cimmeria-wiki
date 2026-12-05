@@ -1,0 +1,9 @@
+{
+	"@metadata": {
+		"authors": [
+			"CimWiki P0 test stack"
+		]
+	},
+	"cimwiki-publishguard-refused": "This edit was refused by the publish guard.",
+	"cimwiki-fence-refused": "This account may not edit in this namespace."
+}
