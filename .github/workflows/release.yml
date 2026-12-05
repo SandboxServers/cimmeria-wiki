@@ -11,6 +11,7 @@ on:
 permissions: {}
 
 jobs:
+  # Holds id-token: write (keyless signing). Never holds contents: write.
   manifest:
     permissions:
       contents: read
@@ -32,16 +33,47 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
+      - name: Install dev requirements
+        run: python -m pip install -r requirements-dev.txt
       - name: Build manifest
-        # Arguments assumed from WB-08's CLI; verify when WB-08 lands.
+        # TODO(WB-08): arguments assumed from WB-08's CLI; verify when WB-08 lands.
+        env:
+          PYTHONPATH: .
         run: python -m wikilib.manifest build --output manifest.json
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign manifest (keyless)
         run: cosign sign-blob --yes --bundle manifest.json.bundle manifest.json
+      - name: Save signed manifest for the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-manifest
+          path: |
+            manifest.json
+            manifest.json.bundle
+          if-no-files-found: error
+
+  # Holds contents: write (release assets) only. No id-token, no checkout.
+  publish:
+    needs: manifest
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require main
+        env:
+          GIT_REF: ${{ github.ref }}
+        run: |
+          if [ "$GIT_REF" != "refs/heads/main" ]; then
+            echo "::error::release runs from main only (ref: $GIT_REF)" >&2
+            exit 1
+          fi
+      - name: Fetch signed manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-manifest
       - name: Upload signed manifest as release asset
-        # Release-asset upload needs contents: write, which conflicts with the
-        # contents: read permission in the packet spec. Flagged in the report.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.inputs.tag }}
         run: gh release upload "$TAG" manifest.json manifest.json.bundle --clobber

@@ -50,6 +50,17 @@ class WorkflowPolicy(unittest.TestCase):
         found = self.mutate("ci.yml", "permissions: {}\n", "")
         self.assertEqual(len(found), 1, found)
 
+    def test_packages_write_outside_image_is_rejected(self):
+        found = self.mutate("ci.yml", "      contents: read\n    runs-on: ubuntu-latest",
+                            "      contents: read\n      packages: write\n    runs-on: ubuntu-latest")
+        self.assertEqual(len(found), 1, found)
+
+    def test_secret_outside_allowlist_is_rejected(self):
+        found = self.mutate("ci.yml", "        run: python -m pip install -r requirements-dev.txt",
+                            "        env:\n          TOKEN: ${{ secrets.FOO }}\n"
+                            "        run: python -m pip install -r requirements-dev.txt")
+        self.assertEqual(len(found), 1, found)
+
     def test_push_trigger_on_image_is_rejected(self):
         found = self.mutate("image.yml", "on:\n  workflow_dispatch:\n",
                             "on:\n  workflow_dispatch:\n  push:\n")

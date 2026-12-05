@@ -15,6 +15,8 @@ import yaml
 # While the wiki stack is a P0 prototype, image.yml must not have a push trigger.
 PROTOTYPE = True
 PIN = re.compile(r"^[0-9a-f]{40}$")
+# Deliberately scans the raw text, comments included, not the parsed tree: a
+# secret named in a comment is still a leak risk and should be reviewed.
 SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 ALLOWED_SECRETS = {"GITHUB_TOKEN"}
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / ".github" / "workflows"

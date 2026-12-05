@@ -18,9 +18,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch extensions at pinned commits
-        # Not implemented yet: the fetch needs the stack/versions.lock.json
-        # schema and fetch tool from WB-09. Fail loudly rather than build an
-        # image without its extensions.
+        # TODO(WB-09): not implemented yet. The fetch needs the
+        # stack/versions.lock.json schema and fetch tool from WB-09. Fail loudly
+        # rather than build an image without its extensions.
         run: |
           echo "::error::extension fetch is not implemented (WB-09 pending)"
           exit 1
@@ -30,14 +30,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set image name (ghcr names must be lowercase)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: stack/mediawiki
           file: stack/mediawiki/Dockerfile
-          push: true
-          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
       - name: Write digest to job summary
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
