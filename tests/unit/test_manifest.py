@@ -73,6 +73,22 @@ class ManifestRoundTripTest(unittest.TestCase):
         with self.assertRaises(ManifestError):
             build_manifest(**fields)
 
+        # Valid prefix, wrong hex length: must be rejected.
+        fields = _fields()
+        fields["image"]["digest"] = "sha256:" + "b" * 63
+        with self.assertRaises(ManifestError):
+            build_manifest(**fields)
+
+        # Bare 71-char hex: a naive digest[7:] strip would accept it, so the prefix check must hold.
+        fields = _fields()
+        fields["image"]["digest"] = "b" * 71
+        with self.assertRaises(ManifestError):
+            build_manifest(**fields)
+
+    def test_canonical_bytes_keeps_non_ascii_as_utf8(self) -> None:
+        # ensure_ascii=False: the e-acute must be emitted as UTF-8, not é escapes.
+        self.assertEqual(canonical_bytes({"k": "é"}), b'{"k":"\xc3\xa9"}')
+
     def test_non_bool_needs_update_php_raises_manifest_error(self) -> None:
         fields = _fields()
         fields["needs_update_php"] = 0
