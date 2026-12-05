@@ -1,0 +1,42 @@
+{
+  "agent": "orchestrator",
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "deny": ["Read(./.env)", "Read(./stack/state/**)"]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/resume_card.ps1\"; [ -f \"$f\" ] || exit 0; command -v pwsh >/dev/null 2>&1 || exit 0; pwsh -NoProfile -File \"$f\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/shell_guard.ps1\"; [ -f \"$f\" ] || exit 0; command -v pwsh >/dev/null 2>&1 || { echo \"pwsh 7 is required for this repository's guards\" >&2; exit 2; }; pwsh -NoProfile -File \"$f\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/orchestrator_guard.ps1\"; [ -f \"$f\" ] || exit 0; command -v pwsh >/dev/null 2>&1 || { echo \"pwsh 7 is required for this repository's guards\" >&2; exit 2; }; pwsh -NoProfile -File \"$f\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,222 @@
+# Repository check: layout, JSON, PowerShell parse, agent and skill front matter, the agent
+# roster and its tool rules, hook files named in settings.json, relative links, line endings,
+# file length, banned wording, and a scan for secrets, e-mail addresses and non-loopback
+# addresses. Prints each problem and one status line; exits 0 on pass. Values are not printed.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$problems = [System.Collections.Generic.List[string]]::new()
+
+# Files as git sees them (tracked, or untracked and not ignored). Outside git, walk the tree.
+$files = @(git -C $root ls-files -co --exclude-standard 2>$null)
+if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) {
+    $files = @(Get-ChildItem -LiteralPath $root -Recurse -File |
+        Where-Object { $_.FullName -notmatch '[\\/](\.git|\.venv|stack[\\/](vendor|state))[\\/]' } |
+        ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') })
+}
+
+# Layout: the real names at the root, no dot-claude folder, no *.wiki.md renames.
+# The hook files are checked through the commands in settings.json instead.
+$required = @(
+    'CLAUDE.md', 'AGENTS.md', 'README.md', '.gitattributes', '.gitignore', '.mcp.json',
+    '.claude/settings.json', '.claude/agent-pages.lock', '.claude/agents/README.md',
+    '.claude/skills/README.md', 'evidence/p0/.gitkeep', 'evidence/p1/.gitkeep',
+    'evidence/gates/README.md', 'docs/style/README.md', 'docs/runbooks/README.md',
+    'tests/visual/README.md', 'tools/ci/check-repo.ps1', 'tools/ci/test-hooks.ps1',
+    'tools/ci/test-check-repo.ps1')
+foreach ($item in $required) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $item) -PathType Leaf)) {
+        $problems.Add("layout: missing $item")
+    }
+}
+foreach ($file in $files) {
+    if ($file -match '(^|/)dot-claude/' -or $file -match '\.wiki\.md$') {
+        $problems.Add("layout: forbidden name $file")
+    }
+}
+
+# JSON that must parse.
+foreach ($json in @('.claude/settings.json', '.mcp.json', '.claude/agent-pages.lock')) {
+    try {
+        Get-Content -LiteralPath (Join-Path $root $json) -Raw | ConvertFrom-Json | Out-Null
+    } catch {
+        $problems.Add("json: $json does not parse")
+    }
+}
+
+# settings.json: every hook file a command names must exist; allow entries must not be bare tool names.
+$settingsObj = Get-Content -LiteralPath (Join-Path $root '.claude/settings.json') -Raw | ConvertFrom-Json
+foreach ($event in $settingsObj.hooks.PSObject.Properties) {
+    foreach ($group in $event.Value) {
+        foreach ($hook in $group.hooks) {
+            foreach ($match in [regex]::Matches([string]$hook.command, 'hooks/([\w.-]+\.ps1)')) {
+                $hookFile = $match.Groups[1].Value
+                if (-not (Test-Path -LiteralPath (Join-Path $root ".claude/hooks/$hookFile") -PathType Leaf)) {
+                    $problems.Add("hook: .claude/hooks/$hookFile is named in settings.json but missing")
+                }
+            }
+        }
+    }
+}
+if ($settingsObj.PSObject.Properties.Name -contains 'permissions' -and
+    $settingsObj.permissions.PSObject.Properties.Name -contains 'allow') {
+    foreach ($entry in @($settingsObj.permissions.allow)) {
+        if ([string]$entry -match '^\s*[A-Za-z_]+\s*$') {
+            $problems.Add("settings: allow entry '$entry' is a bare tool name")
+        }
+    }
+}
+
+# Every .ps1 parses.
+foreach ($file in @($files | Where-Object { $_ -like '*.ps1' })) {
+    $tokens = $null
+    $errors = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root $file), [ref]$tokens, [ref]$errors)
+    if ($errors.Count -gt 0) { $problems.Add("parse: $file has $($errors.Count) error(s)") }
+}
+
+function Get-FrontMatter([string]$Path) {
+    $lines = [IO.File]::ReadAllLines($Path)
+    if ($lines.Count -lt 3 -or $lines[0] -ne '---') { return $null }
+    $end = [Array]::IndexOf($lines, '---', 1)
+    if ($end -lt 2) { return $null }
+    $map = @{}
+    foreach ($line in $lines[1..($end - 1)]) {
+        if ($line -match '^([a-z]+):\s*(.*)$') {
+            $map[$Matches[1]] = $Matches[2].Trim().Trim("'").Trim('"')
+        }
+    }
+    return $map
+}
+
+# The agent roster: name and model from the roster table; tool rules from the roster.
+$roster = [ordered]@{
+    'orchestrator' = 'sonnet'; 'architect' = 'opus'; 'page-drafter' = 'haiku'
+    'page-enricher' = 'sonnet'; 'fact-checker' = 'sonnet'; 'style-reviewer' = 'sonnet'
+    'page-designer' = 'sonnet'; 'design-reviewer' = 'sonnet'; 'data-steward' = 'haiku'
+    'ops' = 'haiku'; 'infra-dev' = 'sonnet'; 'upgrade-steward' = 'sonnet'
+    'security-reviewer' = 'opus'; 'backup-warden' = 'haiku'; 'patrol-assistant' = 'haiku'
+    'incident-watcher' = 'sonnet'; 'docs-writer' = 'sonnet'; 'memory-curator' = 'sonnet'
+    'packet-coder' = 'haiku'; 'packet-reviewer' = 'sonnet'
+}
+$noShell = @('orchestrator', 'page-drafter', 'page-enricher', 'fact-checker', 'style-reviewer')
+$readOnly = @('fact-checker', 'style-reviewer', 'design-reviewer', 'security-reviewer', 'packet-reviewer')
+$agentFiles = @($files | Where-Object { $_ -match '^\.claude/agents/[^/]+\.md$' -and $_ -ne '.claude/agents/README.md' })
+
+foreach ($name in $roster.Keys) {
+    $path = ".claude/agents/$name.md"
+    if ($path -notin $agentFiles) { $problems.Add("agent: $path missing"); continue }
+    $fm = Get-FrontMatter (Join-Path $root $path)
+    if ($null -eq $fm) { $problems.Add("agent: $path front matter broken"); continue }
+    if ($fm['name'] -ne $name) { $problems.Add("agent: $path name is '$($fm['name'])'") }
+    if ([string]::IsNullOrWhiteSpace($fm['description'])) { $problems.Add("agent: $path has no description") }
+    if ($fm['model'] -ne $roster[$name]) {
+        $problems.Add("agent: $path model is '$($fm['model'])', roster says '$($roster[$name])'")
+    }
+    $tools = @(([string]$fm['tools']) -split ',\s*' | Where-Object { $_ })
+    if ($name -in $noShell -and ($tools -contains 'Bash' -or $tools -contains 'PowerShell')) {
+        $problems.Add("agent: $path is a no-shell agent but lists a shell tool")
+    }
+    if ($name -in $readOnly -and ($tools -contains 'Write' -or $tools -contains 'Edit')) {
+        $problems.Add("agent: $path is read-only but lists Write or Edit")
+    }
+}
+foreach ($file in $agentFiles) {
+    $name = [IO.Path]::GetFileNameWithoutExtension($file)
+    if (-not $roster.Contains($name)) { $problems.Add("agent: $file is not in the roster") }
+}
+
+# Skills: each folder's SKILL.md names its folder.
+foreach ($file in @($files | Where-Object { $_ -match '^\.claude/skills/[^/]+/SKILL\.md$' })) {
+    $folder = ($file -split '/')[2]
+    $fm = Get-FrontMatter (Join-Path $root $file)
+    if ($null -eq $fm -or $fm['name'] -ne $folder) { $problems.Add("skill: $file front matter name is not '$folder'") }
+    elseif ([string]::IsNullOrWhiteSpace($fm['description'])) { $problems.Add("skill: $file has no description") }
+}
+
+# The agents README lists every agent.
+$rosterText = [IO.File]::ReadAllText((Join-Path $root '.claude/agents/README.md'))
+foreach ($name in $roster.Keys) {
+    if ($rosterText -notmatch "``$name``") { $problems.Add("roster: .claude/agents/README.md does not list $name") }
+}
+
+# Relative markdown links resolve.
+foreach ($file in @($files | Where-Object { $_ -like '*.md' })) {
+    $text = [IO.File]::ReadAllText((Join-Path $root $file))
+    $dir = Split-Path -Parent (Join-Path $root $file)
+    foreach ($match in [regex]::Matches($text, '\]\(([^)\s#]+)(#[^)]*)?\)')) {
+        $target = $match.Groups[1].Value
+        if ($target -match '^(https?:|mailto:)') { continue }
+        if (-not (Test-Path -LiteralPath (Join-Path $dir $target))) {
+            $problems.Add("link: $file -> $target does not resolve")
+        }
+    }
+}
+
+# Line endings: *.md and *.ps1 CRLF throughout; everything else LF.
+foreach ($file in $files) {
+    if ($file -match '\.png$') { continue }
+    $path = Join-Path $root $file
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+    $text = [IO.File]::ReadAllText($path)
+    if ($file -match '\.(md|ps1)$') {
+        if ($text -match "(?<!`r)`n") { $problems.Add("eol: $file has LF line endings, expected CRLF") }
+    } elseif ($text.Contains("`r")) {
+        $problems.Add("eol: $file has CR line endings, expected LF")
+    }
+}
+
+# File length: over 700 lines is a problem; over 500 is a warning (not counted).
+foreach ($file in $files) {
+    if ($file -match '\.png$') { continue }
+    $path = Join-Path $root $file
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+    $lineCount = ([IO.File]::ReadAllLines($path)).Count
+    if ($lineCount -gt 700) { $problems.Add("length: $file has $lineCount lines, the limit is 700") }
+    elseif ($lineCount -gt 500) { [Console]::Out.WriteLine("check-repo: warn: $file has $lineCount lines (warns above 500)") }
+}
+
+# Banned wording in markdown. The allowlist holds the existing prohibition lines only, as file:line.
+$bannedWording = '\b(?:original|retail)\b|\b2009\b'
+$bannedAllowed = @('CLAUDE.md:13', '.claude/agents/fact-checker.md:10', '.claude/agents/page-drafter.md:12')
+foreach ($file in @($files | Where-Object { $_ -like '*.md' })) {
+    $lines = [IO.File]::ReadAllLines((Join-Path $root $file))
+    for ($index = 0; $index -lt $lines.Count; $index++) {
+        if ($lines[$index] -match $bannedWording -and "${file}:$($index + 1)" -notin $bannedAllowed) {
+            $problems.Add("wording: $file line $($index + 1) uses a banned word (original, retail or 2009)")
+        }
+    }
+}
+
+# Secrets and addresses: anything that is not loopback is a problem.
+$address = '\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b'
+# IPv6 literals: a compressed form (with a double colon) that holds a digit. ::1 is the only one allowed.
+$ipv6 = '(?<![\w:])(?=[0-9A-Fa-f:]*\d)(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?(?![\w:])'
+$email = '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+$secrets = @(
+    '(?i)(password|passwd|api[_-]?key|client[_-]?secret|token)\s*[:=]\s*[''"]?[A-Za-z0-9/+_\-]{12,}',
+    'AKIA[0-9A-Z]{16}',
+    '-----BEGIN [A-Z ]*PRIVATE KEY-----',
+    'gh[pousr]_[A-Za-z0-9]{20,}'
+)
+foreach ($file in $files) {
+    if ($file -match '\.png$') { continue }
+    $path = Join-Path $root $file
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+    $text = [IO.File]::ReadAllText($path)
+    foreach ($match in [regex]::Matches($text, $address)) {
+        if ($match.Value -ne '127.0.0.1') { $problems.Add("address: $file contains an address that is not loopback") }
+    }
+    foreach ($match in [regex]::Matches($text, $ipv6)) {
+        if ($match.Value -ne '::1') { $problems.Add("address: $file contains an IPv6 literal that is not ::1") }
+    }
+    if ($text -match $email) { $problems.Add("email: $file contains an e-mail address") }
+    foreach ($pattern in $secrets) {
+        if ($text -match $pattern) { $problems.Add("secret: $file matches a credential pattern") }
+    }
+}
+
+foreach ($problem in $problems) { [Console]::Out.WriteLine("check-repo: $problem") }
+$status = if ($problems.Count -eq 0) { 'pass' } else { 'fail' }
+[Console]::Out.WriteLine("status=$status problems=$($problems.Count) files=$($files.Count)")
+if ($problems.Count -gt 0) { exit 1 }
+exit 0

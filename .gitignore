@@ -1,0 +1,22 @@
+# Local Claude Code state and personal overrides
+.claude/state/
+.claude/worktrees/
+.claude/settings.local.json
+*.local.json
+
+# Secrets and environment files
+.env
+*.env
+*.pem
+*.key
+
+# Tooling caches
+.venv/
+__pycache__/
+*.pyc
+stack/state/
+stack/vendor/
+
+# OS noise
+Thumbs.db
+Desktop.ini
