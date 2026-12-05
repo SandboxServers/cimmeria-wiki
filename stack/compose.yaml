@@ -1,5 +1,8 @@
 # Throwaway P0/P1 stack. Loopback ports only. stack.ps1 writes state/.env and passes it with --env-file.
-# files (nginx) sits on edge only, so it has no route to db, which is on the internal wiki network.
+# files (nginx) sits on the non-internal edge network only, because port publishing needs it.
+# It has no route to db, which is on the internal wiki network.
+# web serves /images on the wiki port too, so the nginx 403 rule for temp/deleted/archive/lockdir
+# covers only the files port, not the wiki port.
 services:
   db:
     image: ${MARIADB_IMAGE:-mariadb:11.4}

@@ -5,7 +5,12 @@ if ( !defined( 'MEDIAWIKI' ) ) {
 	exit;
 }
 
-## Site and database
+## Site and database. Missing secrets stop the load: no silent empty key or password.
+foreach ( [ 'CIMWIKI_SECRET_KEY', 'CIMWIKI_DB_PASSWORD' ] as $cimwikiRequiredEnv ) {
+	if ( (string)getenv( $cimwikiRequiredEnv ) === '' ) {
+		throw new \RuntimeException( "$cimwikiRequiredEnv is not set. Run stack.ps1 up to write state/.env." );
+	}
+}
 $wgSitename = 'CimWiki P0';
 $wgMetaNamespace = 'CimWiki';
 $wgServer = getenv( 'CIMWIKI_SERVER' ) ?: 'http://127.0.0.1';
@@ -159,6 +164,8 @@ wfLoadExtension( 'CimWikiGuard' );
 $wgDebugLogGroups['CimWikiGuard'] = '/cimwiki/logs/guard.log';
 
 ## Flags written by the stack script (D-WB7, D-WB8).
+// Baseline: writes stay open until state/flags/deploy-mode exists (a later packet writes it).
+// With no flag present this is the open baseline, not a rights result.
 $cimwikiFlagDir = '/cimwiki/flags';
 if ( is_file( "$cimwikiFlagDir/deploy-mode" ) ) {
 	// Deploy mode: human, ai and feedback writes stop. import-bot and sync-bot keep theirs.

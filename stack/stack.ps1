@@ -96,6 +96,14 @@ function Get-SiteInfo([string]$WikiUrl) {
     }
 }
 
+# True when the wiki database already has MediaWiki tables (an earlier up installed them).
+# Reads the db container with its own environment, so no secret is written to the command line.
+function Test-WikiInstalled {
+    $out = @(& docker compose -p $Project --project-directory $StackDir -f $ComposePath --env-file $EnvPath exec -T db sh -c 'mariadb -N -B -u wiki -p"$MARIADB_PASSWORD" wiki -e "SHOW TABLES"' 2>&1 | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -ne 0) { return $false }
+    return (@($out | ForEach-Object { $_.Trim() }) -contains 'page')
+}
+
 function Wait-Until([scriptblock]$Check, [int]$TimeoutSeconds, [string]$What) {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
@@ -181,30 +189,31 @@ function Invoke-Up {
     }
 
     $server = $map['CIMWIKI_SERVER']
-    $log = Join-Path $LogDir 'install.log'
-    $first = Invoke-WebExec @('php', 'maintenance/run.php', 'installPreConfigured')
-    [IO.File]::WriteAllText($log, (($first.Out) -join "`n"))
-    if ($first.Code -eq 0) {
-        $installPath = 'installPreConfigured'
+    $installLog = Join-Path $LogDir 'install.log'
+    # Install only once: a database that already has MediaWiki tables is kept and only update.php runs.
+    if (Test-WikiInstalled) {
+        $installPath = 'existing'
+        Write-Output 'install status=skipped reason=already-installed'
     } else {
-        Write-Output "installPreConfigured exit=$($first.Code); falling back to install.php"
-        $fallback = Invoke-WebExec @(
-            'php', 'maintenance/install.php', '--confpath', '/tmp', '--dbtype', 'mysql',
-            '--dbserver', 'db', '--dbname', 'wiki', '--dbuser', 'wiki', '--dbpass', $map['CIMWIKI_DB_PASSWORD'],
-            '--server', $server, '--scriptpath', '', '--lang', 'en', '--pass', $map['CIMWIKI_ADMIN_PASSWORD'],
-            'CimWiki P0', 'Admin'
-        )
-        [IO.File]::WriteAllText((Join-Path $LogDir 'install-fallback.log'), (($fallback.Out) -join "`n"))
-        if ($fallback.Code -ne 0) { throw "install failed: installPreConfigured exit=$($first.Code), install.php exit=$($fallback.Code)" }
-        $installPath = 'install.php'
+        $install = Invoke-WebExec @('php', 'maintenance/run.php', 'installPreConfigured')
+        [IO.File]::WriteAllText($installLog, (($install.Out) -join "`n"))
+        if ($install.Code -ne 0) {
+            throw "install failed at step installPreConfigured (exit $($install.Code)); see $installLog"
+        }
+        $installPath = 'installPreConfigured'
     }
 
     $update = Invoke-WebExec @('php', 'maintenance/update.php', '--quick')
     [IO.File]::WriteAllText((Join-Path $LogDir 'update.log'), (($update.Out) -join "`n"))
-    if ($update.Code -ne 0) { throw "update.php --quick failed (exit $($update.Code))" }
+    if ($update.Code -ne 0) { throw "update.php --quick failed (exit $($update.Code)); see $(Join-Path $LogDir 'update.log')" }
 
     Wait-Until -TimeoutSeconds 180 -What 'siteinfo' -Check { $null -ne (Get-SiteInfo $server) }
     $general = Get-SiteInfo $server
+
+    $expectedGenerator = 'MediaWiki ' + [string]$lock.mediawiki_version
+    if ([string]$general.generator -ne $expectedGenerator) {
+        Write-Warning "siteinfo generator '$($general.generator)' differs from the lock value '$expectedGenerator'"
+    }
 
     $info = [ordered]@{
         project = $Project
@@ -268,7 +277,7 @@ function Invoke-Status {
 
 function Invoke-Down {
     if (Test-Path -LiteralPath $EnvPath -PathType Leaf) {
-        Invoke-ComposeRaw @('down', '-v') | Out-Host
+        Invoke-ComposeRaw @('down', '-v', '--rmi', 'local') | Out-Host
     } else {
         Write-Output 'down: no state/.env; nothing to compose down'
     }

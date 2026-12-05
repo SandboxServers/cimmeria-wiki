@@ -5,6 +5,7 @@ Test images are generated here in code; nothing is copied from a third party.
 """
 import http.cookiejar
 import json
+import os
 import struct
 import unittest
 import urllib.error
@@ -46,6 +47,9 @@ class StackSmokeTest(unittest.TestCase):
     def setUpClass(cls):
         stack_json = STATE / "stack.json"
         if not stack_json.is_file():
+            # tools/dev/test.ps1 -Contract sets CIMWIKI_REQUIRE_STACK=1, so a missing stack is an error there.
+            if os.environ.get("CIMWIKI_REQUIRE_STACK") == "1":
+                raise RuntimeError("stack is not up: state/stack.json is missing (CIMWIKI_REQUIRE_STACK=1)")
             raise unittest.SkipTest("stack is not up: state/stack.json is missing")
         cls.cfg = load_json(stack_json)
         cls.lock = load_json(STACK / "versions.lock.json")
