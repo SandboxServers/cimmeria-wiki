@@ -93,10 +93,19 @@ class OrchestratorGuardTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2, result.stderr)
 
-    def test_orchestrator_write_to_campaign_doc_is_allowed(self) -> None:
+    def test_orchestrator_write_to_campaign_doc_is_refused(self) -> None:
+        # Campaigns and packets live on GitHub Issues; the orchestrator writes only .claude/state/**.
         result = run_hook(
             "orchestrator_guard.ps1",
             write_payload("docs/campaigns/a/README.md", "orchestrator"),
+            self.project,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_orchestrator_write_to_state_card_is_allowed(self) -> None:
+        result = run_hook(
+            "orchestrator_guard.ps1",
+            write_payload(".claude/state/RESUME.md", "orchestrator"),
             self.project,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
