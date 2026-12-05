@@ -26,3 +26,4 @@ This repository is the public wiki for Stargate Worlds (SGW): reader-facing page
 - `.claude/skills/`: recipes for recurring work; `.claude/skills/README.md` explains the lock.
 - `.claude/hooks/`: PowerShell session hooks, wired in `.claude/settings.json`.
 - `tools/ci/`: repository checks, run before any change is committed.
+- `tools/dev/`: `bootstrap.ps1` makes the `.venv`; `test.ps1` runs unit tests, or `-Lint` or `-Contract`. Run tests only through it, never `python -m unittest` directly.
