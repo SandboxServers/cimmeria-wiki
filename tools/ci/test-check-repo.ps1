@@ -63,6 +63,10 @@ Invoke-Case 'generated evidence JSON over 700 lines is exempt' {
     param($dir)
     Write-Text $dir 'evidence/p0/long.json' ((1..701 | ForEach-Object { '{}' }) -join "`n")
 } 0
+Invoke-Case 'uppercase evidence JSON over 700 lines is not exempt' {
+    param($dir)
+    Write-Text $dir 'evidence/p0/long.JSON' ((1..701 | ForEach-Object { '{}' }) -join "`n")
+} 1
 Invoke-Case 'evidence markdown over 700 lines is not exempt' {
     param($dir)
     Write-Text $dir 'evidence/p0/long.md' ((1..701 | ForEach-Object { 'line' }) -join "`r`n")
