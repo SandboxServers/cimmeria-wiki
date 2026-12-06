@@ -150,6 +150,10 @@ $wgGrantPermissionGroups['cimwiki-agentpages'] = 'cimwiki';
 $wgGrantPermissionGroups['cimwiki-sync'] = 'cimwiki';
 $wgGrantPermissionGroups['cimwiki-generated'] = 'cimwiki';
 
+## Throwaway test stack only: the matrix creates many pages per minute from
+## the bot accounts, so wiki-side rate limits are disabled here. Not for any live wiki.
+$wgRateLimits = [];
+
 ## Permission fence (D-WB9). Human groups are not fenced.
 $wgCimWikiFenceEnabled = true;
 $wgCimWikiFence = [
