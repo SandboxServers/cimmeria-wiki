@@ -1,0 +1,149 @@
+{
+  "check": "bucket-write-isolation",
+  "check_commit": "69c6817c0bfd0247095d9127a7518dc24a502526",
+  "notes": "Synthetic WB-16 prototype. Observations only, not a launch gate.",
+  "observations": [
+    {
+      "actual": "1 rows",
+      "expected": "one row keyed to the Record page id",
+      "name": "I1",
+      "ok": true
+    },
+    {
+      "actual": "0 rows",
+      "expected": "no row for the Main page",
+      "name": "I2",
+      "ok": true
+    },
+    {
+      "actual": "0 rows",
+      "expected": "no row for the transcluding Main page",
+      "name": "I3",
+      "ok": true
+    },
+    {
+      "actual": "unchanged",
+      "expected": "Record page rows unchanged",
+      "name": "I3",
+      "ok": true
+    },
+    {
+      "actual": "protectednamespace",
+      "expected": "case completes",
+      "name": "I4",
+      "ok": false
+    },
+    {
+      "actual": "protectednamespace",
+      "expected": "case completes",
+      "name": "I5",
+      "ok": false
+    },
+    {
+      "actual": "1 rows",
+      "expected": "Record page re-derived to the same row",
+      "name": "I6",
+      "ok": true
+    },
+    {
+      "actual": "Main rows 0 and 0",
+      "expected": "only Record pages contribute rows",
+      "name": "I6",
+      "ok": true
+    },
+    {
+      "actual": "protectednamespace",
+      "expected": "autoconfirmed refused on schema page",
+      "name": "I7",
+      "ok": true
+    },
+    {
+      "actual": "cimwiki-fence-refused",
+      "expected": "import-bot refused on schema page",
+      "name": "I7",
+      "ok": true
+    },
+    {
+      "actual": "allowed",
+      "expected": "sync-bot allowed on schema page",
+      "name": "I7",
+      "ok": true
+    },
+    {
+      "actual": "protectednamespace",
+      "expected": "user refused editing Record page",
+      "name": "I8",
+      "ok": true
+    },
+    {
+      "actual": "protectednamespace",
+      "expected": "autoconfirmed refused editing Record page",
+      "name": "I8",
+      "ok": true
+    },
+    {
+      "actual": "protectednamespace",
+      "expected": "trusted refused editing Record page",
+      "name": "I8",
+      "ok": true
+    },
+    {
+      "actual": "protectednamespace",
+      "expected": "moderator refused editing Record page",
+      "name": "I8",
+      "ok": true
+    },
+    {
+      "actual": "protectednamespace",
+      "expected": "sysop refused editing Record page",
+      "name": "I8",
+      "ok": true
+    },
+    {
+      "actual": "unchanged",
+      "expected": "Record row unchanged",
+      "name": "I8",
+      "ok": true
+    },
+    {
+      "actual": "protectednamespace",
+      "expected": "move into Record refused for non-bot",
+      "name": "I9",
+      "ok": true
+    },
+    {
+      "actual": "0 rows",
+      "expected": "no row written by the refused move",
+      "name": "I9",
+      "ok": true
+    },
+    {
+      "actual": "protectednamespace",
+      "expected": "case completes",
+      "name": "I10",
+      "ok": false
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T03:55:34Z",
+  "result": "fail",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:930d6ed37985a99a62d9ba30ff4c2c8aa63c7ae1fff94a51d938b7891164751a",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb16:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": [
+      "p1-bucket"
+    ]
+  },
+  "tier": "p1"
+}
