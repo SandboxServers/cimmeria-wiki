@@ -1,9 +1,11 @@
 """Promote check for the release image (contract C10, WB-18a).
 
 problems(manifest, digest, labels) returns one string per broken rule. An empty list means
-promote. The checks: the manifest image digest equals the registry digest; the bundle and
-data sha256 labels equal the manifest; the needs-update-php label equals the manifest bool
-as "true" or "false"; the source-commit label equals the manifest source_commit.
+promote. The checks: the manifest image digest equals the registry digest, and both are
+sha256 digests (sha256: then 64 lowercase hex); the bundle, data and source-commit values in
+the manifest are non-empty strings and equal the image labels (a missing value on both sides
+is a problem, never a match); the needs-update-php label equals the manifest bool as "true"
+or "false".
 
 WB-17 (CI promote) and release.ps1 promote both call this file. It owns the rules, not the
 registry access.
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -23,6 +26,8 @@ LABEL_BUNDLE = "org.cimwiki.bundle.sha256"
 LABEL_DATA = "org.cimwiki.data.sha256"
 LABEL_NEEDS_UPDATE = "org.cimwiki.needs-update-php"
 LABEL_SOURCE_COMMIT = "org.cimwiki.source-commit"
+
+_DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 def _get(obj: object, *path: str) -> object:
@@ -35,34 +40,50 @@ def _get(obj: object, *path: str) -> object:
     return cur
 
 
-def problems(manifest: dict, digest: str, labels: dict[str, str]) -> list[str]:
+def _is_digest(value: object) -> bool:
+    """True for a string of the form sha256:<64 lowercase hex> (the regex ^sha256:[0-9a-f]{64}$)."""
+    return isinstance(value, str) and _DIGEST_RE.fullmatch(value) is not None
+
+
+def _is_text(value: object) -> bool:
+    """True for a non-empty string. None, numbers and empty strings are not usable values."""
+    return isinstance(value, str) and value != ""
+
+
+def _check_label(found: list[str], labels: dict, key: str, expected: object, what: str) -> None:
+    """Append one problem when the manifest value is unusable or the label differs from it."""
+    if not _is_text(expected):
+        found.append(f"label {key}: manifest {what} must be a non-empty string, got {expected!r}")
+    elif labels.get(key) != expected:
+        found.append(f"label {key}: {labels.get(key)!r} != manifest {what} {expected!r}")
+
+
+def problems(manifest: dict, digest: str, labels: dict) -> list[str]:
     """Return the promote problems for one manifest, registry digest and image labels."""
     if not isinstance(manifest, dict):
         return ["manifest is not an object"]
     found: list[str] = []
 
+    if not _is_digest(digest):
+        found.append(f"digest: registry digest {digest!r} is not sha256:<64 lowercase hex>")
     manifest_digest = _get(manifest, "image", "digest")
-    if manifest_digest != digest:
+    if not _is_digest(manifest_digest):
+        found.append(f"digest: manifest image.digest {manifest_digest!r} is not sha256:<64 lowercase hex>")
+    elif manifest_digest != digest:
         found.append(f"digest: manifest image.digest {manifest_digest!r} != registry digest {digest!r}")
 
-    bundle = _get(manifest, "bundle", "sha256")
-    if labels.get(LABEL_BUNDLE) != bundle:
-        found.append(f"label {LABEL_BUNDLE}: {labels.get(LABEL_BUNDLE)!r} != manifest bundle sha256 {bundle!r}")
-
-    data = _get(manifest, "data_export", "sha256")
-    if labels.get(LABEL_DATA) != data:
-        found.append(f"label {LABEL_DATA}: {labels.get(LABEL_DATA)!r} != manifest data_export sha256 {data!r}")
+    _check_label(found, labels, LABEL_BUNDLE, _get(manifest, "bundle", "sha256"), "bundle sha256")
+    _check_label(found, labels, LABEL_DATA, _get(manifest, "data_export", "sha256"), "data_export sha256")
 
     needs = manifest.get("needs_update_php")
-    expected_needs = "true" if needs is True else "false" if needs is False else repr(needs)
-    if labels.get(LABEL_NEEDS_UPDATE) != expected_needs:
-        found.append(
-            f"label {LABEL_NEEDS_UPDATE}: {labels.get(LABEL_NEEDS_UPDATE)!r} != manifest needs_update_php {expected_needs!r}"
-        )
+    if isinstance(needs, bool):
+        expected_needs = "true" if needs else "false"
+        if labels.get(LABEL_NEEDS_UPDATE) != expected_needs:
+            found.append(
+                f"label {LABEL_NEEDS_UPDATE}: {labels.get(LABEL_NEEDS_UPDATE)!r} != manifest needs_update_php {expected_needs!r}"
+            )
 
-    commit = manifest.get("source_commit")
-    if labels.get(LABEL_SOURCE_COMMIT) != commit:
-        found.append(f"label {LABEL_SOURCE_COMMIT}: {labels.get(LABEL_SOURCE_COMMIT)!r} != manifest source_commit {commit!r}")
+    _check_label(found, labels, LABEL_SOURCE_COMMIT, manifest.get("source_commit"), "source_commit")
     return found
 
 
@@ -85,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(labels, dict):
         print("check_promote status=fail reason=labels must be a JSON object")
         return 1
-    found = problems(manifest, args.digest, {str(k): str(v) for k, v in labels.items()})
+    found = problems(manifest, args.digest, {str(k): v for k, v in labels.items()})
     for item in found:
         print(f"check_promote: {item}")
     status = "fail" if found else "pass"

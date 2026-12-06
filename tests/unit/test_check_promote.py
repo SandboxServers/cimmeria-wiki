@@ -109,6 +109,61 @@ class ProblemsTest(unittest.TestCase):
     def test_non_object_manifest_is_a_problem(self) -> None:
         self.assertEqual(len(checker.problems([], DIGEST, _labels())), 1)
 
+    def test_missing_on_both_sides_is_a_problem(self) -> None:
+        # None == None must not pass: the manifest bundle and its label are both absent.
+        manifest = _manifest()
+        del manifest["bundle"]
+        labels = _labels()
+        del labels["org.cimwiki.bundle.sha256"]
+        found = checker.problems(manifest, DIGEST, labels)
+        self.assertEqual(len(found), 1)
+        self.assertIn("org.cimwiki.bundle.sha256", found[0])
+
+    def test_null_source_commit_on_both_sides_is_a_problem(self) -> None:
+        manifest = _manifest()
+        manifest["source_commit"] = None
+        labels = _labels()
+        labels["org.cimwiki.source-commit"] = None
+        found = checker.problems(manifest, DIGEST, labels)
+        self.assertEqual(len(found), 1)
+        self.assertIn("org.cimwiki.source-commit", found[0])
+
+    def test_empty_string_label_on_both_sides_is_a_problem(self) -> None:
+        manifest = _manifest()
+        manifest["data_export"]["sha256"] = ""
+        labels = _labels()
+        labels["org.cimwiki.data.sha256"] = ""
+        found = checker.problems(manifest, DIGEST, labels)
+        self.assertEqual(len(found), 1)
+        self.assertIn("org.cimwiki.data.sha256", found[0])
+
+    def test_non_string_label_value_is_a_problem(self) -> None:
+        labels = _labels()
+        labels["org.cimwiki.bundle.sha256"] = None
+        found = checker.problems(_manifest(), DIGEST, labels)
+        self.assertEqual(len(found), 1)
+        self.assertIn("org.cimwiki.bundle.sha256", found[0])
+
+    def test_malformed_manifest_digest_is_a_problem(self) -> None:
+        manifest = _manifest()
+        manifest["image"]["digest"] = "sha256:" + "D" * 64
+        found = checker.problems(manifest, "sha256:" + "D" * 64, _labels())
+        self.assertTrue(any("is not sha256" in item for item in found), found)
+
+    def test_malformed_registry_digest_is_a_problem(self) -> None:
+        bad = "sha256:" + "d" * 63
+        manifest = _manifest()
+        manifest["image"]["digest"] = bad
+        found = checker.problems(manifest, bad, _labels())
+        self.assertTrue(any("is not sha256" in item for item in found), found)
+
+    def test_digest_without_prefix_is_a_problem(self) -> None:
+        bad = "d" * 64
+        manifest = _manifest()
+        manifest["image"]["digest"] = bad
+        found = checker.problems(manifest, bad, _labels())
+        self.assertTrue(found)
+
 
 class CliTest(unittest.TestCase):
     def _run(self, manifest: dict, digest: str, labels: dict) -> tuple[int, str]:
