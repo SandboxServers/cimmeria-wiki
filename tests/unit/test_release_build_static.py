@@ -53,6 +53,18 @@ class ReleaseBuildStaticTest(unittest.TestCase):
     def test_tag_base_failure_still_throws(self) -> None:
         self.assertIn("with the digest and the tag base (output in build.log)", self.build)
 
+    def test_registry_down_without_registry_env_still_composes_down(self) -> None:
+        start = self.text.index("function Invoke-RegistryDown {")
+        down = self.text[start:self.text.index("function Invoke-Build {")]
+        # No registry.env: the project is still composed down, with REG_PORT set for that process only.
+        self.assertIn("if (Test-Path -LiteralPath $RegEnvPath -PathType Leaf) {", down)
+        self.assertIn("'-p', $RegProject, '-f', $RegCompose, 'down', '-v'", down)
+        self.assertNotIn("nothing to compose down", down)
+        compose = "'-f', $RegCompose, 'down', '-v'"
+        self.assertLess(_pos(down, "$env:REG_PORT = '1'"), _pos(down, compose))
+        self.assertLess(_pos(down, compose), _pos(down, "$env:REG_PORT = $savedPort"))
+        self.assertIn("throw \"docker compose down failed for the registry", down)
+
 
 if __name__ == "__main__":
     unittest.main()

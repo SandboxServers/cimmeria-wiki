@@ -128,11 +128,23 @@ function Invoke-RegistryUp {
 }
 
 function Invoke-RegistryDown {
-    if (-not (Test-Path -LiteralPath $RegEnvPath -PathType Leaf)) {
-        Write-Output 'registry-down: no registry.env; nothing to compose down'
+    if (Test-Path -LiteralPath $RegEnvPath -PathType Leaf) {
+        Invoke-RegCompose @('down', '-v') | Out-Host
+        Write-Output "registry-down status=ok project=$RegProject"
         return
     }
-    Invoke-RegCompose @('down', '-v') | Out-Host
+    # registry.env is gone, but the registry project may still run. Compose needs REG_PORT to parse
+    # registry.yaml, so a placeholder is set for this process only. down -v removes the project by label.
+    Write-Output "registry-down: no registry.env; composing down project $RegProject with a placeholder port"
+    $savedPort = $env:REG_PORT
+    $env:REG_PORT = '1'
+    try {
+        $res = Invoke-Native 'docker' @('compose', '-p', $RegProject, '-f', $RegCompose, 'down', '-v')
+    } finally {
+        $env:REG_PORT = $savedPort
+    }
+    $res.Out | Select-Object -Last 20 | Out-Host
+    if ($res.Code -ne 0) { throw "docker compose down failed for the registry (exit $($res.Code))" }
     Write-Output "registry-down status=ok project=$RegProject"
 }
 
