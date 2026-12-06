@@ -8,6 +8,14 @@ approval. expected_sha256 is an optional integrity check of the file the caller 
 
 Order of checks: decode and normalize, pst, hash, retry scan, base, before_save, edit, verify.
 
+Retry scan: a retry returns already-published when a revision above base was saved by the
+publisher's own account and its text hashes to the same SHA-256. The scan matches on user plus
+text hash only; it does not read the summary tag or the base of that revision. So if a human later
+reverts the page to the same text, a retry returns already-published even though the current
+revision is the human's. The scan reads the newest 50 revisions (revisions() limit=50) and keeps
+those above base. When more than 50 revisions came after base, an earlier publisher save can fall
+outside the newest 50; the retry is then not recognised and it refuses with reason "base".
+
 Post-save verify (WB-11 ruling b): the saved revision's content model decides the comparison.
 Every model except json compares the re-read text byte for byte against the sent text (SHA-256).
 A json page (the Review namespace, 3024, is CONTENT_MODEL_JSON in LocalSettings.php) compares
