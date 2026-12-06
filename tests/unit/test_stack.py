@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from wikilib.stack import config_hash, db_query, load_stack, set_flag, stack_meta
 
@@ -135,6 +137,23 @@ class StackStateTests(unittest.TestCase):
         for sql in ("DELETE FROM page", "  delete from page", "UPDATE user SET user_name = 'x'", "DROP TABLE page"):
             with self.subTest(sql=sql), self.assertRaises(ValueError):
                 db_query(self.root, sql)
+
+    def test_db_query_refuses_semicolons_before_docker(self) -> None:
+        for sql in ("SELECT 1;", "SELECT 1; DROP TABLE page", "SELECT 'a;b'"):
+            with self.subTest(sql=sql), self.assertRaises(ValueError):
+                db_query(self.root, sql)
+
+    def test_db_query_keeps_root_password_out_of_argv(self) -> None:
+        _write(self.root / "stack" / "state" / ".env", "CIMWIKI_DB_ROOT_PASSWORD=pw-root-secret\n")
+        completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="1\n", stderr="")
+        with mock.patch("wikilib.stack.subprocess.run", return_value=completed) as run:
+            rows = db_query(self.root, "SELECT 1")
+        argv = run.call_args.args[0]
+        self.assertEqual(rows, [["1"]])
+        self.assertFalse(any("pw-root-secret" in part for part in argv))
+        self.assertIn("sh", argv)
+        self.assertIn("MARIADB_ROOT_PASSWORD", " ".join(argv))
+        self.assertEqual(argv[-1], "SELECT 1")
 
 
 def _remove_tree(path: Path) -> None:

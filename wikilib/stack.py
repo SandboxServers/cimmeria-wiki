@@ -133,19 +133,23 @@ def stack_meta(root: Path) -> dict:
 def db_query(root: Path, sql: str) -> list[list[str]]:
     """Run one SELECT or SHOW in the wiki database and return rows of tab-split columns.
 
-    Anything that does not start with SELECT or SHOW raises ValueError before Docker is called.
-    The root password is read from state/.env and passed as the -p option (contract C7).
+    Anything that does not start with SELECT or SHOW, or that contains a semicolon, raises
+    ValueError before Docker is called. The root password is never placed in docker argv: the
+    container already holds MARIADB_ROOT_PASSWORD, and sh -c expands it there (contract C7).
+    The SQL reaches sh as a positional argument, not as shell text.
     """
     if not READ_ONLY_SQL.match(sql or ""):
         raise ValueError("db_query accepts only SELECT or SHOW statements")
-    password = _env(root).get(DB_ROOT_KEY, "")
-    if not password:
+    if ";" in sql:
+        raise ValueError("db_query refuses statements that contain a semicolon")
+    if not _env(root).get(DB_ROOT_KEY, ""):
         raise RuntimeError(f"{DB_ROOT_KEY} is missing from state/.env; run stack.ps1 up")
     project = str(_read_json(_state(root) / "stack.json")["project"])
     compose = str(Path(root) / "stack" / "compose.yaml")
+    script = f'mariadb -N -B -u root -p"$MARIADB_ROOT_PASSWORD" {DB_NAME} -e "$1"'
     cmd = [
         "docker", "compose", "-p", project, "-f", compose,
-        "exec", "-T", "db", "mariadb", "-N", "-B", "-u", "root", f"-p{password}", DB_NAME, "-e", sql,
+        "exec", "-T", "db", "sh", "-c", script, "db_query", sql,
     ]
     result = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False)
     if result.returncode != 0:
