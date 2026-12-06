@@ -135,7 +135,9 @@ class InstallRelease extends Maintenance {
 		$updater = $page->newPageUpdater( $item['user'] );
 		$updater->setContent( SlotRecord::MAIN, $new );
 		$updater->saveRevision( CommentStoreComment::newUnsavedComment( $item['summary'] ) );
-		if ( !$updater->wasSaved() ) {
+		// MediaWiki 1.47 has no PageUpdater::wasSaved(). The save is confirmed by reading the page back.
+		$after = $services->getWikiPageFactory()->newFromTitle( $title )->getContent();
+		if ( $after === null || !$after->equals( $new ) ) {
 			$this->refuse( 'save failed for ' . $title->getPrefixedText() );
 		}
 		return true;

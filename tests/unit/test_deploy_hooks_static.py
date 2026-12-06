@@ -15,6 +15,7 @@ HOOKS = ROOT / "stack" / "release" / "hooks"
 PRE = HOOKS / "pre-update.sh"
 POST = HOOKS / "post-update.sh"
 ENTRY = HOOKS / "entrypoint.sh"
+INSTALL = ROOT / "stack" / "extensions" / "CimWikiGuard" / "maintenance" / "InstallRelease.php"
 DOCKERFILE = ROOT / "stack" / "release" / "Dockerfile.release"
 
 
@@ -163,6 +164,20 @@ class PostUpdateTest(unittest.TestCase):
         self.assertIn('step install-release as_web php "$MW/maintenance/run.php" CimWikiGuard:InstallRelease', self.text)
         # No pipe anywhere in the hook feeds a step, so a failing command's status is never swallowed.
         self.assertNotRegex(self.text, r"\|\s*(as_web|php|sh)\b")
+
+
+class InstallReleaseTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = _read(INSTALL)
+
+    def test_returns_class_name_for_run_php(self) -> None:
+        self.assertIn("return InstallRelease::class;", self.text)
+
+    def test_save_is_confirmed_by_reading_back_not_by_a_method_1_47_lacks(self) -> None:
+        # MediaWiki 1.47 has no PageUpdater::wasSaved(); calling it failed every install.
+        self.assertNotIn("wasSaved", self.text)
+        self.assertIn("newFromTitle( $title )->getContent();", self.text)
+        self.assertIn("!$after->equals( $new )", self.text)
 
 
 class DockerfileReleaseTest(unittest.TestCase):
