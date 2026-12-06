@@ -13,6 +13,7 @@ require_once __DIR__ . '/../../../maintenance/Maintenance.php';
 use MediaWiki\CommentStore\CommentStoreComment;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Revision\SlotRecord;
+use MediaWiki\User\User;
 
 class InstallRelease extends Maintenance {
 	private const BUNDLE_PATH = '/cimwiki/release/bundle.json';
@@ -163,3 +164,6 @@ class InstallRelease extends Maintenance {
 		$this->fatalError( "InstallRelease refused: $reason" );
 	}
 }
+
+// maintenance/run.php loads a script by path and needs the class name back (MaintenanceRunner).
+return InstallRelease::class;
