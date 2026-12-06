@@ -150,8 +150,15 @@ class RightsMatrixTests(ContractTest):
         if fence_off:
             stopped = [item["name"] for item in observations
                        if item["expected"] == "refuse" and item["actual"] == "allow"]
+            over_refused = [item["name"] for item in observations
+                            if item["expected"] == "allow" and item["actual"].startswith("refuse")]
+            unexplained = [name for name in bad if name not in stopped]
             self.record("p0", "rights-matrix-core-only", "finding", observations,
-                        notes="fence off; writes the fence would stop: " + ", ".join(stopped))
+                        notes="fence off; writes the fence would stop: " + ", ".join(stopped)
+                        + "; over-refused (oracle allow, actual refuse): "
+                        + (", ".join(over_refused) or "none"))
+            self.assertEqual(over_refused, [])
+            self.assertEqual(unexplained, [])
             return
         self.record("p0", "rights-matrix", "fail" if bad else "pass", observations,
                     notes=f"mismatches: {len(bad)}")
