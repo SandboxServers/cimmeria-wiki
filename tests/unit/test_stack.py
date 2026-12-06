@@ -151,9 +151,18 @@ class StackStateTests(unittest.TestCase):
         self.assertFalse(flag.exists())
         set_flag(self.root, "read-only", None)  # removing an absent flag is not an error
 
+    def test_set_flag_writes_and_removes_breaker(self) -> None:
+        flag = self.root / "stack" / "state" / "flags" / "breaker"
+        set_flag(self.root, "breaker", "1")
+        self.assertEqual(flag.read_text(encoding="utf-8"), "1")
+        set_flag(self.root, "breaker", None)
+        self.assertFalse(flag.exists())
+
     def test_set_flag_refuses_unknown_name(self) -> None:
         with self.assertRaises(ValueError):
             set_flag(self.root, "maintenance", "on")
+        with self.assertRaises(ValueError):
+            set_flag(self.root, "breakers", "1")
 
     def test_db_query_refuses_writes_before_docker(self) -> None:
         for sql in ("DELETE FROM page", "  delete from page", "UPDATE user SET user_name = 'x'", "DROP TABLE page"):

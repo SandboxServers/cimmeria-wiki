@@ -1,0 +1,77 @@
+{
+  "check": "upload-config-a",
+  "check_commit": "e8a2343624c31c50ab4086fcd550848f572976f3",
+  "notes": "live run; U1-U8 observations",
+  "observations": [
+    {
+      "actual": "revisions=1, moderation rows=0",
+      "expected": "new revision, no moderation row",
+      "name": "U1",
+      "ok": true
+    },
+    {
+      "actual": "revisions=1, moderation rows=0",
+      "expected": "new revision by role user, no moderation row",
+      "name": "U2",
+      "ok": true
+    },
+    {
+      "actual": "imageinfo=absent, upload rows=1",
+      "expected": "no imageinfo; one upload row in moderation",
+      "name": "U3",
+      "ok": true
+    },
+    {
+      "actual": "sha1 before=f675cd548cfa86fd62d794988b0d387f215a623d, after=f675cd548cfa86fd62d794988b0d387f215a623d, upload rows=1",
+      "expected": "re-upload queued; live SHA-1 unchanged",
+      "name": "U4",
+      "ok": true
+    },
+    {
+      "actual": "{'full': 404, 'thumb': 404}, stash=[403, 403], archive=403",
+      "expected": "queued file 403/404 (full, thumb); stash 403; archive 403",
+      "name": "U5",
+      "ok": true
+    },
+    {
+      "actual": "imageinfo=present, status=200",
+      "expected": "trusted upload live; full-size 200 from files_url",
+      "name": "U6",
+      "ok": true
+    },
+    {
+      "actual": "status after approval=200",
+      "expected": "moderator approval; file 200 from files_url",
+      "name": "U7",
+      "ok": true
+    },
+    {
+      "actual": "revisions=0, moderation rows=1",
+      "expected": "breaker set: user edit queued, no revision",
+      "name": "U8",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T02:46:49Z",
+  "result": "pass",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:0dc8428f68b89da3c2b47c5c9fdcdba75e6e6fb572c648fb26715fd5ff4316eb",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb14:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": [
+      "p0-upload-a"
+    ]
+  },
+  "tier": "p0"
+}
