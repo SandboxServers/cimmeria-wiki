@@ -6,6 +6,7 @@ The live behaviour (exit 75, dump, install, health) is proven by tests/contract/
 
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -17,6 +18,7 @@ POST = HOOKS / "post-update.sh"
 ENTRY = HOOKS / "entrypoint.sh"
 INSTALL = ROOT / "stack" / "extensions" / "CimWikiGuard" / "maintenance" / "InstallRelease.php"
 DOCKERFILE = ROOT / "stack" / "release" / "Dockerfile.release"
+NUMERIC_FORMS = ROOT / "tests" / "fixtures" / "release" / "numeric-forms.json"
 
 
 def _read(path: Path) -> str:
@@ -44,6 +46,22 @@ class HookFilesTest(unittest.TestCase):
         self.assertIn("/cimwiki/hooks/post-update.sh &", text)
         self.assertRegex(text, r'exec docker-php-entrypoint "\$@"')
         self.assertLess(_pos(text, "post-update.sh &"), _pos(text, "exec docker-php-entrypoint"))
+
+    def test_entrypoint_logs_restart_during_hold_before_post_update(self) -> None:
+        # WB-19a step 2: a start while deploy-mode exists writes one line, before post-update starts.
+        text = _read(ENTRY)
+        self.assertIn('if [ -e "$FLAGS/deploy-mode" ]; then', text)
+        self.assertLess(_pos(text, 'if [ -e "$FLAGS/deploy-mode" ]; then'), _pos(text, "restart during hold"))
+        self.assertLess(_pos(text, "restart during hold"), _pos(text, "post-update.sh &"))
+        self.assertIn("entrypoint restart during hold flag=human", text)
+        # Best effort: the deploy-mode line ends with the same "|| true" guard as the start line.
+        self.assertRegex(text, r'restart during hold flag=deploy run=%s deploy-run=%s\\n\' \\\n\t\t\t"\$NOW" "\$FID" "\$DID" >> "\$LOGS/deploy\.log" 2>/dev/null \|\| true')
+        # Only hex ids reach the log: both ids go through the hex check, and the log arguments are never the flag text.
+        self.assertIn("*[!0-9a-f]*) printf '%s' '-' ;;", text)
+        self.assertRegex(text, r'FID=\$\(hex_or_dash "\$\{MODE##\*\' run=\'\}"\)')
+        self.assertRegex(text, r'DID=\$\(hex_or_dash "\$DRUN"\)')
+        self.assertNotRegex(text, r'"\$MODE"\s*(>>|\\)')
+        self.assertNotIn('"$NOW" "$MODE"', text)
 
 
 class PreUpdateTest(unittest.TestCase):
@@ -87,8 +105,22 @@ class PreUpdateTest(unittest.TestCase):
     def test_keeps_the_newest_three_and_drops_stale_partials(self) -> None:
         self.assertRegex(self.text, r"(?m)^KEEP=3$")
         self.assertIn('if [ "$n" -gt "$KEEP" ]; then', self.text)
-        self.assertIn('rm -f "$CKPT"/*.partial', self.text)
         self.assertIn("grep -E '^[0-9]{8}T[0-9]{6}Z\\.sql\\.gz$'", self.text)
+
+    def test_stale_partial_dumps_are_removed_at_start_and_the_raw_dump_stays_in_checkpoints(self) -> None:
+        # WB-19a step 3: a killed run's partial files go at the start of the next run, matched on this hook's
+        # own name pattern only. The raw dump is in the checkpoint directory, and a raw dump left in /tmp by an
+        # older build is removed at the same start-of-run point, before any step can fail.
+        clean = _pos(self.text, 'rm -f "$CKPT"/[0-9]*T[0-9]*Z.sql.partial')
+        tmp_clean = _pos(self.text, "rm -f /tmp/cimwiki-dump-*.sql")
+        self.assertLess(_pos(self.text, "mkdir -p \"$CKPT\""), clean)
+        self.assertLess(clean, tmp_clean)
+        self.assertLess(tmp_clean, _pos(self.text, "RUN_ID=$(od"))
+        self.assertLess(tmp_clean, _pos(self.text, "mariadb-dump"))
+        self.assertIn('RAW="$CKPT/$TS.sql.partial"', self.text)
+        self.assertNotIn('RAW="/tmp/', self.text)
+        self.assertEqual(self.text.count("/tmp/cimwiki-dump"), 1)
+        self.assertNotRegex(self.text, r'rm -f "\$CKPT"/\*\.partial')
 
     def test_dump_flags_and_timestamp_name(self) -> None:
         self.assertIn("mariadb-dump --single-transaction --quick --no-tablespaces", self.text)
@@ -207,7 +239,8 @@ class InstallReleaseTest(unittest.TestCase):
         # MediaWiki re-encodes the JSON release page on save, so the stored text is compared as decoded JSON.
         # MediaWiki 1.47 has no Content::preSaveTransform(), so the comparison is done here.
         self.assertIn("function same(", self.text)
-        self.assertIn("is_array( $x ) && is_array( $y ) && self::canonical( $x ) === self::canonical( $y )", self.text)
+        self.assertIn("is_array( $x ) || is_object( $x )", self.text)
+        self.assertIn("self::canonical( $x ) === self::canonical( $y )", self.text)
         self.assertIn("self::same( $existing->getText(), $new )", self.text)
         self.assertIn("!self::same( $after->getText(), $new )", self.text)
         self.assertNotIn("preSaveTransform", self.text)
@@ -218,8 +251,55 @@ class InstallReleaseTest(unittest.TestCase):
         code = self.text.split("private static function same(", 1)[1]
         self.assertNotRegex(code, r"\$[xy]\s*==")
         self.assertNotRegex(code, r"\$[xy]\s*!=")
-        self.assertIn("ksort( $value, SORT_STRING )", self.text)
-        self.assertIn("private static function canonical( array $value ): array", self.text)
+        self.assertIn("ksort( $vars, SORT_STRING )", self.text)
+        self.assertIn("private static function canonical( $value ): string", self.text)
+
+    def test_empty_object_is_not_decoded_as_an_array(self) -> None:
+        # WB-19a step 4: objects stay stdClass so {} re-encodes as {} and never equals [].
+        code = self.text.split("private static function same(", 1)[1].split("private static function canonical(", 1)[0]
+        self.assertIn("$x = json_decode( $a );", code)
+        self.assertIn("$y = json_decode( $b );", code)
+        self.assertNotIn("json_decode( $a, true )", self.text)
+        self.assertNotIn("json_decode( $b, true )", self.text)
+        self.assertIn("$out = new stdClass();", self.text)
+
+    def test_integral_floats_compare_as_ints_within_the_int64_range(self) -> None:
+        # WB-19a step 5 rule: 1.0 equals 1 and -0.0 equals 0; the cut-off is the 64-bit int range.
+        self.assertIn("is_float( $value ) && floor( $value ) === $value", self.text)
+        self.assertIn("$value >= (float)PHP_INT_MIN && $value < (float)PHP_INT_MAX", self.text)
+        self.assertNotIn("9.2e18", self.text)
+        self.assertIn("return (int)$value;", self.text)
+        # The cast must sit in the integral-float branch, not somewhere else in normal(): without it, 1e18 and
+        # 1000000000000000000 differ (the contract test large-int-vs-float pins this in the image).
+        self.assertRegex(self.text, r"PHP_INT_MAX \) \{\s*return \(int\)\$value;")
+
+
+class NumericFormsFixtureTest(unittest.TestCase):
+    """The synthetic fixture for the numeric-form rule (WB-19a step 5). Read as data, never installed here."""
+
+    def setUp(self) -> None:
+        self.data = json.loads(_read(NUMERIC_FORMS))
+
+    def test_fixture_is_marked_synthetic_and_has_the_install_shape(self) -> None:
+        self.assertIn("Synthetic", self.data["note"])
+        self.assertIn("Not seed data", self.data["note"])
+        self.assertIsInstance(self.data["version"], str)
+        self.assertIsInstance(self.data["records"], dict)
+
+    def test_every_title_is_in_the_record_namespace(self) -> None:
+        for title in self.data["records"]:
+            self.assertTrue(title.startswith("Record:Synthetic numeric form "), title)
+
+    def test_fixture_covers_each_listed_form(self) -> None:
+        texts = set(self.data["records"].values())
+        for form in ('{"v":1.0}', '{"v":1}', '{"v":-0.0}', '{"v":1e3}', '{"v":1e18}', '{"v":0.1}',
+                     '{"v":9007199254740993}', "{}", "[]"):
+            self.assertIn(form, texts)
+
+    def test_every_text_is_a_json_string_that_parses(self) -> None:
+        for title, text in self.data["records"].items():
+            self.assertIsInstance(text, str, title)
+            json.loads(text)
 
 
 class DockerfileReleaseTest(unittest.TestCase):

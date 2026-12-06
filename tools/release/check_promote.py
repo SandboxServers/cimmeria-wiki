@@ -7,6 +7,13 @@ the manifest are non-empty strings and equal the image labels (a missing value o
 is a problem, never a match); the needs-update-php label equals the manifest bool as "true"
 or "false"; with --repository, the manifest image.repository equals the target repository.
 
+pinned (WB-19a): one problem when pinned is present and is not the JSON boolean true, or when it
+is absent and the repository is loopback or not given. A missing pinned with a non-loopback
+repository (the CI path, and the signed p0-rc1 manifest) is not a problem here.
+--local-only waives the pinned rule, and only that rule, when the repository is given and is
+loopback (the IPv4 127/8 block, [::1] or localhost, host taken before the first "/" with the port removed).
+local_only with a non-loopback or missing repository is one problem and waives nothing.
+
 WB-17 (CI promote) and release.ps1 promote both call this file. It owns the rules, not the
 registry access.
 
@@ -17,6 +24,7 @@ Prints one line per problem and a status line. Exit 0 when promote, 1 otherwise.
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import re
 import sys
@@ -58,10 +66,55 @@ def _check_label(found: list[str], labels: dict, key: str, expected: object, wha
         found.append(f"label {key}: {labels.get(key)!r} != manifest {what} {expected!r}")
 
 
-def problems(manifest: dict, digest: str, labels: dict, repository: str | None = None) -> list[str]:
+def is_loopback(repository: object) -> bool:
+    """True when the host of repository is loopback: the IPv4 127/8 block, [::1] or localhost.
+
+    The host is the part before the first "/", with the port removed. Anything unparseable is not loopback.
+    """
+    if not isinstance(repository, str) or repository == "":
+        return False
+    authority = repository.split("/", 1)[0]
+    if authority.startswith("["):
+        if "]" not in authority:
+            return False
+        host, _, rest = authority[1:].partition("]")
+        # After the closing bracket only a port may follow: "[::1]@evil.example" and "[::1]junk" are not loopback.
+        if rest and not re.fullmatch(r":\d+", rest):
+            return False
+    else:
+        host = authority.split(":", 1)[0]
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _pinned_problems(manifest: dict, repository: str | None, local_only: bool) -> list[str]:
+    """The WB-19a pinned rule and the --local-only waiver. The waiver covers only this rule."""
+    found: list[str] = []
+    loopback = repository is not None and is_loopback(repository)
+    if local_only and not loopback:
+        found.append(f"local_only: --local-only needs a loopback repository, got {repository!r}")
+    waived = local_only and loopback
+    if "pinned" in manifest:
+        violated = manifest["pinned"] is not True
+        what = f"manifest pinned must be JSON true for promote, got {manifest['pinned']!r}"
+    else:
+        violated = repository is None or loopback
+        what = "manifest has no pinned field, which a local or loopback promote requires"
+    if violated and not waived:
+        found.append(f"pinned: {what}")
+    return found
+
+
+def problems(manifest: dict, digest: str, labels: dict, repository: str | None = None,
+             local_only: bool = False) -> list[str]:
     """Return the promote problems for one manifest, registry digest and image labels.
 
     When repository is given (the reference promote pushes to), manifest image.repository must equal it.
+    local_only waives the pinned rule only when repository is given and is loopback (see is_loopback).
     """
     if not isinstance(manifest, dict):
         return ["manifest is not an object"]
@@ -94,6 +147,7 @@ def problems(manifest: dict, digest: str, labels: dict, repository: str | None =
             )
 
     _check_label(found, labels, LABEL_SOURCE_COMMIT, manifest.get("source_commit"), "source_commit")
+    found.extend(_pinned_problems(manifest, repository, local_only))
     return found
 
 
@@ -107,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--digest", required=True)
     parser.add_argument("--labels-json", required=True)
     parser.add_argument("--repository", help="target repository; manifest image.repository must equal it")
+    parser.add_argument("--local-only", action="store_true",
+                        help="waive the pinned rule for a loopback --repository (WB-19a)")
     args = parser.parse_args(argv)
     try:
         manifest = _load_json(args.manifest)
@@ -117,7 +173,8 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(labels, dict):
         print("check_promote status=fail reason=labels must be a JSON object")
         return 1
-    found = problems(manifest, args.digest, {str(k): v for k, v in labels.items()}, args.repository)
+    found = problems(manifest, args.digest, {str(k): v for k, v in labels.items()}, args.repository,
+                     local_only=args.local_only)
     for item in found:
         print(f"check_promote: {item}")
     status = "fail" if found else "pass"

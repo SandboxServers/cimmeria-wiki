@@ -79,6 +79,12 @@ fi
 
 mkdir -p "$CKPT" "$LOGS" 2>/dev/null || fail mkdir
 
+# A pre-update killed during its dump leaves its own partial files (raw and gzip) in the checkpoint directory.
+# Only this hook's own name pattern is removed, and only when a new run starts. Complete checkpoints are untouched.
+rm -f "$CKPT"/[0-9]*T[0-9]*Z.sql.partial "$CKPT"/[0-9]*T[0-9]*Z.sql.gz.partial
+# A raw dump left in /tmp by a killed run of an earlier hook build is removed the same way, at the start of a run.
+rm -f /tmp/cimwiki-dump-*.sql
+
 # This run's marker. The old container cannot pass it to the new one, so it goes in the flags volume:
 # deploy-run holds the id, and the flag carries it. post-update clears only a flag with its own id.
 RUN_ID=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n') || RUN_ID=''
@@ -98,9 +104,10 @@ fi
 # (3) Queued jobs run before the dump, so the checkpoint matches what the old release left behind.
 step runJobs as_web php "$MW/maintenance/runJobs.php"
 
-# (4) Checkpoint: dump to a temporary file, gzip, test, then rename. Only a good file gets the final name.
-# Each command's stderr goes to one temp file that fail reads; the exit status of each command is tested.
-RAW="/tmp/cimwiki-dump-$TS.sql"
+# (4) Checkpoint: dump to a temporary file in the checkpoint directory, gzip, test, then rename. Only a good
+# file gets the final name. Each command's stderr goes to one temp file that fail reads; the exit status of
+# each command is tested.
+RAW="$CKPT/$TS.sql.partial"
 PART="$CKPT/$TS.sql.gz.partial"
 FINAL="$CKPT/$TS.sql.gz"
 ERR=$(mktemp /tmp/cimwiki-step.XXXXXX) || fail dump
@@ -125,7 +132,7 @@ fi
 rm -f "$ERR"
 echo "pre-update: checkpoint $FINAL written"
 
-# Prune only after the new checkpoint is in place: keep the newest $KEEP by name, drop stale partials.
+# Prune only after the new checkpoint is in place: keep the newest $KEEP complete checkpoints by name.
 n=0
 for f in $(ls -1 "$CKPT" | grep -E '^[0-9]{8}T[0-9]{6}Z\.sql\.gz$' | sort -r || true); do
 	n=$((n + 1))
@@ -133,7 +140,6 @@ for f in $(ls -1 "$CKPT" | grep -E '^[0-9]{8}T[0-9]{6}Z\.sql\.gz$' | sort -r || 
 		rm -f "$CKPT/$f"
 	fi
 done
-rm -f "$CKPT"/*.partial
 
 echo "pre-update: ok; deploy-mode set; update may proceed (exit 0)"
 exit 0

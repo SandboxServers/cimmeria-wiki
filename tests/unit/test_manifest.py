@@ -15,7 +15,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from wikilib.canonical import canonical_bytes, sha256_hex
-from wikilib.manifest import ManifestError, build_manifest, main, verify_manifest
+from wikilib.manifest import ManifestError, _parse_field, build_manifest, main, verify_manifest
 from wikilib.signing import SignatureError, TrustConfig, generate_ed25519, sign_ed25519
 
 HEX40 = "a" * 40
@@ -109,6 +109,37 @@ class ManifestRoundTripTest(unittest.TestCase):
         self.assertIn(
             "D-WB2: keyless verification runs with the cosign CLI in release.yml, not in Python",
             str(ctx.exception))
+
+
+class PinnedFieldTest(unittest.TestCase):
+    """The optional pinned key (WB-19a): a JSON boolean when present, absent is allowed."""
+
+    def test_pinned_true_false_and_absent_are_accepted(self) -> None:
+        for value in (True, False):
+            with self.subTest(pinned=value):
+                fields = _fields()
+                fields["pinned"] = value
+                self.assertEqual(build_manifest(**fields)["pinned"], value)
+        self.assertNotIn("pinned", build_manifest(**_fields()))
+
+    def test_pinned_string_and_int_are_refused(self) -> None:
+        for value in ("true", 1, None):
+            with self.subTest(pinned=value):
+                fields = _fields()
+                fields["pinned"] = value
+                with self.assertRaises(ManifestError):
+                    build_manifest(**fields)
+
+    def test_other_extra_key_is_still_refused(self) -> None:
+        fields = _fields()
+        fields["pinned"] = True
+        fields["notes"] = "x"
+        with self.assertRaises(ManifestError):
+            build_manifest(**fields)
+
+    def test_pinned_parses_as_bool_from_cli_field(self) -> None:
+        self.assertEqual(_parse_field("pinned=true"), ("pinned", True))
+        self.assertEqual(_parse_field("pinned=false"), ("pinned", False))
 
 
 class ManifestCliTest(unittest.TestCase):

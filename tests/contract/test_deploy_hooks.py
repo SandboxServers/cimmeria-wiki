@@ -11,6 +11,7 @@ Each test resets the flags it uses. Restore is last in the class order because i
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -72,10 +73,23 @@ def _read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
+def _write_flag(path: Path, text: str) -> None:
+    """Write a flag file with LF endings. The hooks read it with head -n 1 and keep a trailing CR, so a
+    CRLF write from Windows (write_text) would make the run id and the hold marker never match."""
+    path.write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
+
+
 def _checkpoint_names() -> set[str]:
     if not CHECKPOINTS.is_dir():
         return set()
     return {p.name for p in CHECKPOINTS.iterdir() if CHECKPOINT_RE.match(p.name)}
+
+
+def _tmp_dumps(project: str) -> list[str]:
+    """Raw dump files under /tmp in the web container, as full paths (sorted)."""
+    done = _run(_compose(project, "exec", "-T", "web", "sh", "-c",
+                         "ls -1 /tmp/cimwiki-dump-* 2>/dev/null || true"))
+    return sorted(line.strip() for line in done.stdout.splitlines() if line.strip())
 
 
 class DeployHooksTest(ContractTest):
@@ -232,7 +246,7 @@ class DeployHooksTest(ContractTest):
     def test_human_deploy_mode_is_never_cleared(self) -> None:
         hold = "operator hold, do not clear\n"
         flag = FLAGS / "deploy-mode"
-        flag.write_text(hold, encoding="utf-8")
+        _write_flag(flag, hold)
         before = _run(_compose(self.stack.project, "exec", "-T", "web", "sh", "-c", "ls -1 /cimwiki/checkpoints | wc -l"))
         pre = self._hook("pre-update.sh")
         self._check("pre-update with a human hold exits 75", 75, pre.returncode)
@@ -244,7 +258,7 @@ class DeployHooksTest(ContractTest):
                     before.stdout.strip(), _run(_compose(self.stack.project, "exec", "-T", "web", "sh", "-c", "ls -1 /cimwiki/checkpoints | wc -l")).stdout.strip())
 
     def test_post_update_read_only_writes_nothing(self) -> None:
-        (FLAGS / "read-only").write_text("on\n", encoding="utf-8")
+        _write_flag(FLAGS / "read-only", "on\n")
         before = self._bundle_snapshot()
         done = self._hook("post-update.sh")
         self._check("post-update under read-only exits 0", 0, done.returncode)
@@ -296,12 +310,62 @@ class DeployHooksTest(ContractTest):
         self._check("post-update clears deploy-mode", False, (FLAGS / "deploy-mode").exists())
 
     def test_pre_update_read_only_skips_and_writes_nothing(self) -> None:
-        (FLAGS / "read-only").write_text("on\n", encoding="utf-8")
+        _write_flag(FLAGS / "read-only", "on\n")
         before = _checkpoint_names()
         done = self._hook("pre-update.sh")
         self._check("pre-update under read-only exits 75", 75, done.returncode)
         self._check("no deploy-mode written under read-only", False, (FLAGS / "deploy-mode").exists())
         self._check("no checkpoint written under read-only", set(), _checkpoint_names() - before)
+
+    def test_killed_dump_leaves_no_partial_and_keep_three_holds(self) -> None:
+        # WB-19a step 3. A pre-update killed during its dump leaves the partial files in the checkpoint directory
+        # and a raw dump in /tmp (older hook builds). A kill cannot be timed reliably, so the run is made to fail
+        # in its dump step instead: the dump gets a wrong database password. The planted files are removed only
+        # by the start-of-run cleanup, because a failed run exits before the end of the script, where an older
+        # hook removed partials on success. Keep-3 still holds.
+        for _ in range(4):
+            if len(_checkpoint_names()) >= 3:
+                break
+            self._check("pre-update exits 0 while filling the checkpoints", 0, self._hook("pre-update.sh").returncode)
+            time.sleep(1.1)  # checkpoint names have one-second resolution
+        self._check("three complete checkpoints exist before the killed run", True, len(_checkpoint_names()) >= 3)
+        CHECKPOINTS.mkdir(parents=True, exist_ok=True)
+        for name in ("20250101T000000Z.sql.partial", "20250101T000000Z.sql.gz.partial"):
+            (CHECKPOINTS / name).write_bytes(b"partial")
+        stale_dump = "/tmp/cimwiki-dump-20250101T000000Z.sql"
+        planted = _compose(self.stack.project, "exec", "-T", "web", "sh", "-c", f"printf partial > {stale_dump}")
+        self._check("stale /tmp dump planted in the web container", 0, _run(planted).returncode)
+        self._check("stale /tmp dump is present before the run", [stale_dump], _tmp_dumps(self.stack.project))
+        dump_fails = _read_text(DEPLOY_LOG).count("pre-update FAILED step=dump")
+        wrong = {"CIMWIKI_DB_PASSWORD": "wrong-password-for-contract-test"}
+        done = self._hook("pre-update.sh", env=wrong)
+        self._check("pre-update with a failing dump exits 75", 75, done.returncode)
+        self._check("the failing run logs one dump failure", dump_fails + 1,
+                    _read_text(DEPLOY_LOG).count("pre-update FAILED step=dump"))
+        self._check("the failed run removes the deploy-mode it wrote", False, (FLAGS / "deploy-mode").exists())
+        leftovers = sorted(p.name for p in CHECKPOINTS.glob("*.partial"))
+        self._check("the killed run's partial files are removed", [], leftovers)
+        self._check("the stale /tmp dump is removed", [], _tmp_dumps(self.stack.project))
+        self._check("keep-3 holds with complete checkpoints", 3, len(_checkpoint_names()))
+
+    def test_restart_during_hold_is_logged_and_hold_cleared_after_health(self) -> None:
+        # WB-19a step 2: a container start while a deploy hold is set writes one restart line before the
+        # background post-update runs. deploy-run holds the flag's id, so post-update clears the hold once
+        # health passes.
+        run_id = os.urandom(8).hex()
+        _write_flag(FLAGS / "deploy-mode", f"deploy 20260101T000000Z run={run_id}\n")
+        _write_flag(FLAGS / "deploy-run", f"{run_id}\n")
+        before = _read_text(DEPLOY_LOG).count("restart during hold")
+        self._start_web(self.image)
+        expected = f"restart during hold flag=deploy run={run_id} deploy-run={run_id}"
+        lines = [x for x in _read_text(DEPLOY_LOG).splitlines() if "restart during hold" in x]
+        self._check("the restart line is logged once", before + 1, len(lines))
+        self._check("the restart line names the flag run and deploy-run",
+                    True, bool(lines) and lines[-1].endswith(expected))
+        deadline = time.monotonic() + 300
+        while (FLAGS / "deploy-mode").exists() and time.monotonic() < deadline:
+            time.sleep(3)
+        self._check("deploy-mode is cleared once health passes", False, (FLAGS / "deploy-mode").exists())
 
     def test_json_compare_is_strict_in_the_image(self) -> None:
         # The install treats stored and baked JSON as equal only when the values are strictly equal, so a
@@ -313,8 +377,10 @@ class DeployHooksTest(ContractTest):
             "'string-1e3' => ['{\"a\":\"1e3\"}', '{\"a\":\"1000\"}'],"
             "'zero-vs-false' => ['{\"a\":0}', '{\"a\":false}'],"
             "'int-vs-float' => ['{\"a\":1000}', '{\"a\":1e3}'],"
+            "'large-int-vs-float' => ['{\"a\":1000000000000000000}', '{\"a\":1e18}'],"
             "'key-order' => ['{\"b\":1,\"a\":2}', '{\"a\":2,\"b\":1}'],"
             "'crlf-trailing' => ['{\"a\":1}'.chr(13).chr(10).chr(10), '{\"a\":1}'],"
+            "'empty-object-vs-array' => ['{\"a\":{}}', '{\"a\":[]}'],"
             "];"
             "$r = [];"
             "foreach ($cases as $k => $p) { $r[$k] = $m->invoke(null, $p[0], $p[1]) ? 'same' : 'differ'; }"
@@ -326,10 +392,41 @@ class DeployHooksTest(ContractTest):
             actual = json.loads(done.stdout.strip())
         except ValueError:
             actual = done.stdout.strip()
-        self._check("strict compare: 1e3 and 1000 differ, 0 and false differ, 1e3 float and 1000 int differ, "
-                    "key order and CRLF/trailing whitespace are tolerated", {
-                        "string-1e3": "differ", "zero-vs-false": "differ", "int-vs-float": "differ",
-                        "key-order": "same", "crlf-trailing": "same"}, actual)
+        self._check("strict compare: 1e3 and 1000 differ as strings, 0 and false differ, an integral float and "
+                    "its int are equal (WB-19a rule), including 1e18 and 1000000000000000000 (the cast is what makes "
+                    "them equal, json_encode writes 1e18 in exponent form), {} and [] differ, key order and "
+                    "CRLF/trailing whitespace are tolerated", {
+                        "string-1e3": "differ", "zero-vs-false": "differ", "int-vs-float": "same",
+                        "large-int-vs-float": "same", "key-order": "same", "crlf-trailing": "same",
+                        "empty-object-vs-array": "differ"}, actual)
+
+    def test_numeric_forms_install_twice_adds_one_revision_each(self) -> None:
+        # WB-19a step 5. The synthetic numeric-forms fixture is copied into this web container as its data export;
+        # The copy lives in the container layer and would make the later tests' post-update refuse (the image
+        # label no longer matches the data file), so cleanup recreates web from the v2 image, which drops it.
+        # The first install writes one revision per record, and the second writes nothing and does not refuse.
+        # Not shown: that reverting steps 4 and 5 makes this test fail. It was not run against the reverted code.
+        # The revert guard for the comparison rule is test_json_compare_is_strict_in_the_image.
+        self.addCleanup(self._start_web, self.image)
+        fixture = ROOT / "tests" / "fixtures" / "release" / "numeric-forms.json"
+        data = json.loads(fixture.read_text(encoding="utf-8"))
+        digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+        copied = _run(_compose(self.stack.project, "cp", str(fixture), "web:/cimwiki/release/data-export.json"))
+        self._check("numeric-forms fixture copied in as the data export", 0, copied.returncode)
+        flags = [x for key, value in {"CIMWIKI_DATA_SHA256": digest, "CIMWIKI_DATA_VERSION": data["version"]}.items()
+                 for x in ("-e", f"{key}={value}")]
+        install = ["php", "/var/www/html/maintenance/run.php", "CimWikiGuard:InstallRelease"]
+        titles = sorted(data["records"])
+        api = self.api("sysop")
+        first = _run(_compose(self.stack.project, "exec", "-T", *flags, "web", *install))
+        self._check("first install of numeric-forms exits 0", 0, first.returncode)
+        counts = {title: len(api.revisions(title, limit=50)) for title in titles}
+        self._check("first install gives one revision per record", {title: 1 for title in titles}, counts)
+        second = _run(_compose(self.stack.project, "exec", "-T", *flags, "web", *install))
+        self._check("second install of numeric-forms exits 0 with no refusal", 0, second.returncode)
+        self._check("second install changes nothing", True, "changed=0" in second.stdout)
+        self._check("second install keeps one revision per record", counts,
+                    {title: len(api.revisions(title, limit=50)) for title in titles})
 
     def test_v2_probe_env_and_table_are_present(self) -> None:
         env = _run(_compose(self.stack.project, "exec", "-T", "web", "sh", "-c", 'printf %s "$CIMWIKI_PROBE_SCHEMA"'))

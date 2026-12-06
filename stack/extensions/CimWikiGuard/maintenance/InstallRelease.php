@@ -148,8 +148,12 @@ class InstallRelease extends Maintenance {
 	/**
 	 * MediaWiki keeps a page's text after its own normalisation: trailing whitespace is trimmed, CRLF becomes LF,
 	 * and a JSON page is re-encoded on save (the release page comes back beautified). The stored and the baked
-	 * text are the same when they match after that, or when both decode to the same JSON value. The JSON
-	 * comparison is strict (===) on canonical arrays, so "1e3" and "1000", 0 and false, and 1 and 1.0 differ.
+	 * text are the same when they match after that, or when both decode to the same JSON value.
+	 *
+	 * The JSON rule (WB-19a): objects are decoded as objects, so {} and [] stay different. A number that is integral
+	 * and within the 64-bit int range compares as that int, so 1.0, 1, 1e3 and 1000 are equal, and -0.0 equals 0.
+	 * Other numbers compare exactly as PHP decodes them. Strings, booleans and null compare exactly, so "1000" and
+	 * 1000 differ, and 0 and false differ. Object keys are sorted at every depth, so key order does not matter.
 	 */
 	private static function same( ?string $stored, string $baked ): bool {
 		$a = rtrim( str_replace( "\r\n", "\n", (string)$stored ) );
@@ -157,21 +161,40 @@ class InstallRelease extends Maintenance {
 		if ( $a === $b ) {
 			return true;
 		}
-		$x = json_decode( $a, true );
-		$y = json_decode( $b, true );
-		return is_array( $x ) && is_array( $y ) && self::canonical( $x ) === self::canonical( $y );
+		$x = json_decode( $a );
+		$y = json_decode( $b );
+		return ( is_array( $x ) || is_object( $x ) ) && ( is_array( $y ) || is_object( $y ) )
+			&& self::canonical( $x ) === self::canonical( $y );
 	}
 
 	/**
-	 * Sorts object keys at every depth so that key order from MediaWiki's re-encoding does not matter.
+	 * The canonical text of a decoded JSON value, used only for the comparison in same().
 	 */
-	private static function canonical( array $value ): array {
-		foreach ( $value as $key => $item ) {
-			if ( is_array( $item ) ) {
-				$value[$key] = self::canonical( $item );
-			}
+	private static function canonical( $value ): string {
+		return (string)json_encode( self::normal( $value ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+	}
+
+	/**
+	 * Applies the number and key rule of same() at every depth. Returns a value with the same JSON shape.
+	 *
+	 * @return mixed
+	 */
+	private static function normal( $value ) {
+		if ( is_float( $value ) && floor( $value ) === $value && $value >= (float)PHP_INT_MIN && $value < (float)PHP_INT_MAX ) {
+			return (int)$value;
 		}
-		ksort( $value, SORT_STRING );
+		if ( is_array( $value ) ) {
+			return array_map( static fn ( $item ) => self::normal( $item ), $value );
+		}
+		if ( $value instanceof stdClass ) {
+			$vars = get_object_vars( $value );
+			ksort( $vars, SORT_STRING );
+			$out = new stdClass();
+			foreach ( $vars as $key => $item ) {
+				$out->{(string)$key} = self::normal( $item );
+			}
+			return $out;
+		}
 		return $value;
 	}
 

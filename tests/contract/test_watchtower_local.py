@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 
 from tests.contract.base import ROOT, ContractTest
-from tests.contract.test_release_local import REPO, build_digest, registry_port, run_release
+from tests.contract.test_release_local import REPO, build_digest, promote_args, registry_port, run_release
 
 STACK = ROOT / "stack"
 STATE = STACK / "state"
@@ -203,7 +203,7 @@ class WatchtowerLocalTest(ContractTest):
         checkpoints_before = _checkpoint_names()
         run_before = _read_text(FLAGS / "deploy-run")
 
-        promoted = run_release("promote", "-Version", "v2")
+        promoted = run_release(*promote_args("v2"))
         self.assertEqual(promoted.returncode, 0, _output(promoted)[-1000:])
         done = _watchtower_pass(self.project)
         self.assertEqual(done.returncode, 0, _output(done)[-1500:])
@@ -234,7 +234,7 @@ class WatchtowerLocalTest(ContractTest):
         checkpoints_before = _checkpoint_names()
         read_only.write_text("on\n", encoding="utf-8")
         try:
-            promoted = run_release("promote", "-Version", "v1")
+            promoted = run_release(*promote_args("v1"))
             self.assertEqual(promoted.returncode, 0, _output(promoted)[-1000:])
             done = _watchtower_pass(self.project)
             self.assertEqual(done.returncode, 0, _output(done)[-1500:])
