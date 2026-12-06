@@ -1,0 +1,89 @@
+{
+  "check": "publisher-race-createonly",
+  "check_commit": "cf69d5470c950cbf2be1b1b34c0c47055d45817f",
+  "notes": "guard delay 300 ms (overlay p0-guard-delay on); 10 iterations, base None (createonly), two threads",
+  "observations": [
+    {
+      "actual": "{\"losers\": [\"api:edit-already-exists\"], \"publisher_revisions\": 1, \"winner_hash_ok\": true, \"winners\": 1}",
+      "expected": "1 publish, 1 raised, 1 publisher revision, hash of a sent text",
+      "name": "iteration-0",
+      "ok": false
+    },
+    {
+      "actual": "{\"losers\": [\"api:edit-already-exists\"], \"publisher_revisions\": 1, \"winner_hash_ok\": true, \"winners\": 1}",
+      "expected": "1 publish, 1 raised, 1 publisher revision, hash of a sent text",
+      "name": "iteration-1",
+      "ok": false
+    },
+    {
+      "actual": "{\"losers\": [\"api:edit-already-exists\"], \"publisher_revisions\": 1, \"winner_hash_ok\": true, \"winners\": 1}",
+      "expected": "1 publish, 1 raised, 1 publisher revision, hash of a sent text",
+      "name": "iteration-2",
+      "ok": false
+    },
+    {
+      "actual": "{\"losers\": [\"api:edit-already-exists\"], \"publisher_revisions\": 1, \"winner_hash_ok\": true, \"winners\": 1}",
+      "expected": "1 publish, 1 raised, 1 publisher revision, hash of a sent text",
+      "name": "iteration-3",
+      "ok": false
+    },
+    {
+      "actual": "{\"losers\": [\"api:edit-already-exists\"], \"publisher_revisions\": 1, \"winner_hash_ok\": true, \"winners\": 1}",
+      "expected": "1 publish, 1 raised, 1 publisher revision, hash of a sent text",
+      "name": "iteration-4",
+      "ok": false
+    },
+    {
+      "actual": "{\"losers\": [\"api:edit-already-exists\"], \"publisher_revisions\": 1, \"winner_hash_ok\": true, \"winners\": 1}",
+      "expected": "1 publish, 1 raised, 1 publisher revision, hash of a sent text",
+      "name": "iteration-5",
+      "ok": false
+    },
+    {
+      "actual": "{\"losers\": [\"api:edit-already-exists\"], \"publisher_revisions\": 1, \"winner_hash_ok\": true, \"winners\": 1}",
+      "expected": "1 publish, 1 raised, 1 publisher revision, hash of a sent text",
+      "name": "iteration-6",
+      "ok": false
+    },
+    {
+      "actual": "{\"losers\": [\"api:edit-already-exists\"], \"publisher_revisions\": 1, \"winner_hash_ok\": true, \"winners\": 1}",
+      "expected": "1 publish, 1 raised, 1 publisher revision, hash of a sent text",
+      "name": "iteration-7",
+      "ok": false
+    },
+    {
+      "actual": "{\"losers\": [\"api:edit-already-exists\"], \"publisher_revisions\": 1, \"winner_hash_ok\": true, \"winners\": 1}",
+      "expected": "1 publish, 1 raised, 1 publisher revision, hash of a sent text",
+      "name": "iteration-8",
+      "ok": false
+    },
+    {
+      "actual": "{\"losers\": [\"api:edit-already-exists\"], \"publisher_revisions\": 1, \"winner_hash_ok\": true, \"winners\": 1}",
+      "expected": "1 publish, 1 raised, 1 publisher revision, hash of a sent text",
+      "name": "iteration-9",
+      "ok": false
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T10:36:28Z",
+  "result": "fail",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:82b3431a16d69c98605306c985026a771cb6078f2ae05fcb9277e5a620f4c4d9",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb11:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": [
+      "p0-guard-delay"
+    ]
+  },
+  "tier": "p0"
+}

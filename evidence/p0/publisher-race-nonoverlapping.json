@@ -1,0 +1,59 @@
+{
+  "check": "publisher-race-nonoverlapping",
+  "check_commit": "cf69d5470c950cbf2be1b1b34c0c47055d45817f",
+  "notes": "guard delay 300 ms (overlay p0-guard-delay on); refusal refuse:api:cimwiki-publishguard-refused; guard answer other; sent 0a9843f010a2ba36ed282ddb0ed4aefb4166062b9ec918690c1dcca8feea0f58; merged 6ff0dd011c76e45b183e0ce4b66e77a80c1f3a040bb84f5efda47f8dc0e1e237",
+  "observations": [
+    {
+      "actual": "refuse",
+      "expected": "refuse",
+      "name": "publish-refused",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "publisher-revisions-after-base",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "latest-is-human",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "control-merged-both-sections",
+      "ok": true
+    },
+    {
+      "actual": "other",
+      "expected": "post-merge|pre-merge",
+      "name": "guard-answer",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T10:36:21Z",
+  "result": "pass",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:82b3431a16d69c98605306c985026a771cb6078f2ae05fcb9277e5a620f4c4d9",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb11:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": [
+      "p0-guard-delay"
+    ]
+  },
+  "tier": "p0"
+}
