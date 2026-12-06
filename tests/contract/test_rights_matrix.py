@@ -63,9 +63,15 @@ class RightsMatrixTests(ContractTest):
         """The overlays that set the expected policy; p0-fence-off is left out (fence on)."""
         return tuple(name for name in overlays if name != FENCE_OFF_OVERLAY)
 
+    def _fresh(self, ns: int) -> str:
+        """A new page title in ns. Bucket (9592) names allow only letters, digits and single underscores."""
+        if ns == 9592:
+            return f"{NS_PREFIX[ns]}:Fence_{uuid.uuid4().hex[:8]}"
+        return self.unique_title(NS_PREFIX[ns], "Fence")
+
     def _seed(self, ns: int) -> str:
         """Create a page in ns as its seeder. Call only with flags clear."""
-        title = self.unique_title(NS_PREFIX[ns], "Fence")
+        title = self._fresh(ns)
         self.api(SEEDERS.get(ns, "sysop")).edit(title, _text(ns, uuid.uuid4().hex), SUMMARY,
                                                createonly=True)
         return title
@@ -90,7 +96,7 @@ class RightsMatrixTests(ContractTest):
             target = str(src)
             before = self._revid(target)
         else:
-            target = self.unique_title(NS_PREFIX[ns], "Fence")
+            target = self._fresh(ns)
             if op == "move":
                 before = self._revid(str(src))
         code = ""
