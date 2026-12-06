@@ -47,8 +47,12 @@ def _sha_of(data: bytes) -> str:
     return sha256_text(normalize(data.decode("utf-8")))
 
 
+DEFINITE_ANSWERS = ("pre-merge", "post-merge")
+
+
 def _merge_answer(entries: list[dict], merged_sha: str, sent_sha: str) -> str:
-    """F4: which text the guard hashed on the merge path."""
+    """F4: which text the guard hashed on the merge path. Only pre-merge and post-merge are
+    definite; not-called and other are reported as they are and never count as an answer."""
     if not entries:
         return "not-called"
     seen = {entry.get("received_sha256") for entry in entries}
@@ -56,6 +60,15 @@ def _merge_answer(entries: list[dict], merged_sha: str, sent_sha: str) -> str:
         return "post-merge"
     if sent_sha in seen:
         return "pre-merge"
+    return "other"
+
+
+def _which(stored: str, merged: str, sent: str) -> str:
+    """Which text the page holds after a save: the merged text, the sent text, or other."""
+    if stored == merged:
+        return "merged"
+    if normalize(stored) == normalize(sent):
+        return "sent"
     return "other"
 
 
@@ -139,28 +152,47 @@ class PublisherRaceTests(ContractTest):
 
     # case 1: non-overlapping human edit
 
-    def test_nonoverlapping_human_edit_is_refused(self) -> None:
-        title, base = self._seed(AB_BASE)
+    def _trusted_merge(self) -> tuple[str, list[dict]]:
+        """Control A: trusted saves A with baserevid after autoconfirmed changed B. Returns the merged
+        text M and the guard.log lines for the control title. trusted is not ai-agent, so the guard
+        returns before it logs: the lines are expected to be none."""
         control, control_base = self._seed(AB_BASE)
-        # Control: the same race with trusted as the saver (no guard). Records the merged text M.
         self.api("autoconfirmed").edit(control, AB_B_CHANGED, SUMMARY)
+        start = self._log_size()
         self.api("trusted").edit(control, AB_A_CHANGED, SUMMARY, baserevid=control_base)
         merged = self.api("sysop").latest(control)[1] or ""
+        return merged, self._guard_entries(start, control)
+
+    def _publisher_merge(self) -> tuple[str, list[dict], str]:
+        """Control B: ai-agent saves A with a valid tag for A and no baserevid, so MediaWiki may
+        merge it with the B change. Returns (outcome, guard.log lines for the control title, the
+        stored text afterwards)."""
+        control, control_base = self._seed(AB_BASE)
+        self.api("autoconfirmed").edit(control, AB_B_CHANGED, SUMMARY)
+        tag = f"[cimwiki-publish sha256={sha256_text(normalize(AB_A_CHANGED))} base={control_base}]"
+        start = self._log_size()
+        outcome = self._refusal(lambda: self.api("publisher").edit(
+            control, normalize(AB_A_CHANGED), f"{SUMMARY} {tag}"))
+        entries = self._guard_entries(start, control)
+        return outcome, entries, self.api("sysop").latest(control)[1] or ""
+
+    def test_nonoverlapping_human_edit_is_refused(self) -> None:
+        title, base = self._seed(AB_BASE)
+        merged, trusted_entries = self._trusted_merge()
         control_ok = "alpha two" in merged and "beta two" in merged
+        merge_outcome, merge_entries, merge_stored = self._publisher_merge()
+        sent_sha = sha256_text(normalize(AB_A_CHANGED))
         # Race: the publisher saves A changed while autoconfirmed changes B in before_save.
         artifact = self._artifact(AB_A_CHANGED)
-        sent_sha = _sha_of(artifact)
         human = {}
 
         def human_edit() -> None:
             self.api("autoconfirmed").edit(title, AB_B_CHANGED, SUMMARY)
             human["revid"] = self._revid(title)
 
-        start = self._log_size()
         refused = self._refusal(lambda: publish(
             self.api("publisher"), title, artifact, base, summary=SUMMARY, before_save=human_edit))
-        entries = self._guard_entries(start, title)
-        answer = _merge_answer(entries, sha256_text(merged), sent_sha)
+        answer = _merge_answer(merge_entries, sha256_text(merged), sent_sha)
         pubs = self._publisher_revs(title, base)
         latest_text = self.api("sysop").latest(title)[1] or ""
         observations = [
@@ -170,16 +202,24 @@ class PublisherRaceTests(ContractTest):
                  self._revid(title) == human.get("revid") and "beta two" in latest_text,
                  ok=self._revid(title) == human.get("revid")),
             _obs("control-merged-both-sections", True, control_ok),
-            _obs("guard-answer", "post-merge|pre-merge", answer, ok=answer != "not-called"),
+            _obs("guard-answer", "pre-merge or post-merge", answer, ok=answer in DEFINITE_ANSWERS),
         ]
         result = "pass" if all(item["ok"] for item in observations) else "fail"
         self.record("p0", "publisher-race-nonoverlapping", result, observations, self._notes(
-            f"refusal {refused}; guard answer {answer}; sent {sent_sha}; merged {sha256_text(merged)}"
-            + ("; not called on the merge path: the guard must become a narrow API module"
-               if answer == "not-called" else "")))
+            f"publish refusal {refused}; guard answer on the control title {answer} "
+            f"(ai-agent save without baserevid, outcome {merge_outcome}, stored text "
+            f"{_which(merge_stored, merged, sent_sha)}); trusted control guard lines "
+            f"{len(trusted_entries)}; sent {sent_sha}; trusted merged {sha256_text(merged)}"))
         self.record("p0", "publish-guard-merge-path", "finding", [
-            _obs("guard-answer", "observation", answer, ok=True)], self._notes(
-            f"F4 answer {answer}; guard log lines for the page {len(entries)}"))
+            _obs("trusted-guard-lines", 0, len(trusted_entries)),
+            _obs("ai-agent-guard-answer", "pre-merge or post-merge", answer,
+                 ok=answer in DEFINITE_ANSWERS),
+            _obs("ai-agent-stored-text", "observation", _which(merge_stored, merged, sent_sha), ok=True),
+        ], self._notes(
+            "F4 measured on a control page: trusted (guard not called: it returns early for "
+            f"non-ai-agent users) and ai-agent without baserevid. Answer {answer}; ai-agent outcome "
+            f"{merge_outcome}; guard lines for the control title {len(merge_entries)}; the race "
+            "title is not read for F4."))
 
     # cases 2 and 3: two publishers at once, same account
 
