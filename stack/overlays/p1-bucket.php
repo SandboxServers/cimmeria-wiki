@@ -15,8 +15,10 @@ $wgBucketWriteEnabledNamespaces[14] = false;
 $wgBucketWriteEnabledNamespaces[3022] = true;
 
 // Bucket schema namespace (Bucket:, 9592) edit right: sync-bot through the cimwiki-sync grant, and sysop.
+// A bot password grant only narrows the user's own rights, so the sync-bot group needs the right too.
 $wgGrantPermissions['cimwiki-sync']['editbucket'] = true;
 $wgGroupPermissions['sysop']['editbucket'] = true;
+$wgGroupPermissions['sync-bot']['editbucket'] = true;
 
 // Fence (D-WB9): sync-bot may also edit, create or move in the Bucket schema namespace.
 $wgCimWikiFence['sync-bot'][] = 9592;
