@@ -19,6 +19,9 @@ PIN = re.compile(r"^[0-9a-f]{40}$")
 # secret named in a comment is still a leak risk and should be reviewed.
 SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 ALLOWED_SECRETS = {"GITHUB_TOKEN"}
+# WB-19a: the local-only waiver (release.ps1 promote -LocalOnly, check_promote --local-only) is for local
+# drills and contract tests only. It must never appear in a workflow, so a CI promote cannot skip the pinned rule.
+LOCAL_ONLY = re.compile(r"--local-only|-LocalOnly")
 VERIFY = re.compile(r"cosign\s+verify-blob\b")
 # WB-18 hotfix: imagetools create must copy the digest as-is (--prefer-index=false).
 IMAGETOOLS_CREATE = re.compile(r"imagetools\s+create\b")
@@ -159,6 +162,8 @@ def _check_file(path: Path) -> list[str]:
     for secret in SECRET.findall(text):
         if secret not in ALLOWED_SECRETS:
             found.append(f"{name}: references secrets.{secret}, only GITHUB_TOKEN is allowed")
+    if LOCAL_ONLY.search(text):
+        found.append(f"{name}: contains --local-only or -LocalOnly, which are for local drills only")
     return found
 
 

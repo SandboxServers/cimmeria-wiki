@@ -42,7 +42,11 @@ def _manifest() -> dict:
         "bundle": {"sha256": "b" * 64, "path": "bundle.json"},
         "data_export": {"version": "v1", "sha256": "e" * 64, "path": "data-export.json"},
         "needs_update_php": False,
+        "pinned": True,
     }
+
+
+LOOPBACK = "127.0.0.1:5000/cimwiki-release"
 
 
 def _labels() -> dict[str, str]:
@@ -194,7 +198,105 @@ class ProblemsTest(unittest.TestCase):
         self.assertTrue(found)
 
 
+class PinnedRuleTest(unittest.TestCase):
+    """WB-19a: the pinned rule and the loopback-only --local-only waiver. Each case breaks one rule."""
+
+    def test_pinned_false_is_one_problem(self) -> None:
+        manifest = _manifest()
+        manifest["pinned"] = False
+        found = checker.problems(manifest, DIGEST, _labels(), LOOPBACK)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("pinned", found[0])
+
+    def test_pinned_string_true_is_one_problem(self) -> None:
+        manifest = _manifest()
+        manifest["pinned"] = "true"
+        found = checker.problems(manifest, DIGEST, _labels(), LOOPBACK)
+        self.assertEqual(len(found), 1, found)
+
+    def test_pinned_null_and_int_are_each_one_problem(self) -> None:
+        for value in (None, 1):
+            with self.subTest(pinned=value):
+                manifest = _manifest()
+                manifest["pinned"] = value
+                self.assertEqual(len(checker.problems(manifest, DIGEST, _labels())), 1)
+
+    def test_missing_pinned_with_loopback_repository_is_one_problem(self) -> None:
+        manifest = _manifest()
+        del manifest["pinned"]
+        found = checker.problems(manifest, DIGEST, _labels(), LOOPBACK)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("pinned", found[0])
+
+    def test_missing_pinned_without_repository_is_one_problem(self) -> None:
+        manifest = _manifest()
+        del manifest["pinned"]
+        found = checker.problems(manifest, DIGEST, _labels())
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("pinned", found[0])
+
+    def test_missing_pinned_with_non_loopback_repository_is_none(self) -> None:
+        # The CI path and the signed p0-rc1 manifest: no pinned field, not refused in this piece.
+        manifest = _manifest()
+        del manifest["pinned"]
+        manifest["image"]["repository"] = "ghcr.io/sandboxservers/cimmeria-wiki"
+        found = checker.problems(manifest, DIGEST, _labels(), "ghcr.io/sandboxservers/cimmeria-wiki")
+        self.assertEqual(found, [])
+
+    def test_local_only_waives_pinned_false_on_loopback(self) -> None:
+        manifest = _manifest()
+        manifest["pinned"] = False
+        found = checker.problems(manifest, DIGEST, _labels(), LOOPBACK, local_only=True)
+        self.assertEqual(found, [])
+
+    def test_local_only_with_non_loopback_repository_is_one_problem_and_waives_nothing(self) -> None:
+        manifest = _manifest()
+        manifest["pinned"] = False
+        manifest["image"]["repository"] = "ghcr.io/sandboxservers/cimmeria-wiki"
+        found = checker.problems(manifest, DIGEST, _labels(), "ghcr.io/sandboxservers/cimmeria-wiki",
+                                 local_only=True)
+        self.assertEqual(len(found), 2, found)
+        self.assertTrue(any("local_only" in item for item in found), found)
+        self.assertTrue(any(item.startswith("pinned") for item in found), found)
+
+    def test_local_only_without_repository_waives_nothing(self) -> None:
+        manifest = _manifest()
+        manifest["pinned"] = False
+        found = checker.problems(manifest, DIGEST, _labels(), local_only=True)
+        self.assertEqual(len(found), 2, found)
+
+    def test_loopback_forms_are_recognised(self) -> None:
+        for repository in ("127.0.0.1:5000/x", "[::1]:5000/x", "localhost:5000/x", "localhost/x"):
+            with self.subTest(repository=repository):
+                self.assertTrue(checker.is_loopback(repository))
+
+    def test_non_loopback_forms_are_refused(self) -> None:
+        # Only 127.0.0.1 may appear as an IP literal in this repository (check-repo), so negatives are hostnames.
+        for repository in ("ghcr.io/x", "registry.example.invalid:5000/x", "example.invalid/x", "", None,
+                           "localhost.example/x"):
+            with self.subTest(repository=repository):
+                self.assertFalse(checker.is_loopback(repository))
+
+
 class CliTest(unittest.TestCase):
+    def test_cli_local_only_maps_to_the_waiver(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = _manifest()
+            manifest["pinned"] = False
+            (root / "m.json").write_text(json.dumps(manifest), encoding="utf-8")
+            (root / "l.json").write_text(json.dumps(_labels()), encoding="utf-8")
+            base = ["--manifest", str(root / "m.json"), "--digest", DIGEST,
+                    "--labels-json", str(root / "l.json"), "--repository", LOOPBACK]
+            refused = io.StringIO()
+            with redirect_stdout(refused):
+                self.assertEqual(checker.main(base), 1)
+            self.assertIn("check_promote status=fail problems=1", refused.getvalue())
+            passed = io.StringIO()
+            with redirect_stdout(passed):
+                self.assertEqual(checker.main(base + ["--local-only"]), 0)
+            self.assertIn("check_promote status=pass problems=0", passed.getvalue())
+
     def _run(self, manifest: dict, digest: str, labels: dict) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -73,6 +73,20 @@ class WorkflowPolicy(unittest.TestCase):
                             "on:\n  workflow_dispatch:\n  push:\n")
         self.assertEqual(len(found), 1, found)
 
+    # WB-19a: the local-only waiver flags are never allowed in a workflow file.
+
+    def test_local_only_flag_in_a_workflow_is_rejected(self):
+        found = self.mutate("ci.yml", "permissions: {}\n",
+                            "permissions: {}\n# python tools/release/check_promote.py --local-only\n")
+        self.assertEqual(found, [
+            "ci.yml: contains --local-only or -LocalOnly, which are for local drills only"])
+
+    def test_local_only_switch_in_a_workflow_is_rejected(self):
+        found = self.mutate("image.yml", "on:\n  workflow_dispatch:\n",
+                            "on:\n  workflow_dispatch:\n# stack/release/release.ps1 promote -LocalOnly\n")
+        self.assertEqual(found, [
+            "image.yml: contains --local-only or -LocalOnly, which are for local drills only"])
+
     # WB-17 job-level rules. Reverting a rule makes its test fail: the mutated file then
     # yields no problem (or the wrong one), so the exact-list assertion fails.
 

@@ -9,6 +9,10 @@ CLI:
   python -m wikilib.manifest build --out <file> --field k=v ...
   python -m wikilib.manifest verify --manifest <f> --sig <f> --pubkey <pem>
 The .sig file holds base64 of the raw signature on one line (contract C6).
+
+pinned: true when the image was built from a digest-pinned base; written by `release.ps1 make`;
+absent in CI manifests up to and including p0-rc1. When present it must be a JSON boolean. It is
+the only optional key; any other extra key is still refused.
 """
 
 from __future__ import annotations
@@ -34,7 +38,8 @@ MANIFEST_FIELDS = (
     "data_export",
     "needs_update_php",
 )
-JSON_FIELDS = frozenset({"image", "extensions", "bundle", "data_export", "needs_update_php"})
+OPTIONAL_FIELDS = ("pinned",)
+JSON_FIELDS = frozenset({"image", "extensions", "bundle", "data_export", "needs_update_php", "pinned"})
 
 
 class ManifestError(Exception):
@@ -46,10 +51,14 @@ def _non_empty_str(value: object) -> bool:
 
 
 def _check_manifest(obj: object) -> dict:
-    problem = key_problem(obj, MANIFEST_FIELDS, "manifest")
+    # The optional key is set aside before the exact-key check, then type-checked on its own.
+    base = {k: v for k, v in obj.items() if k not in OPTIONAL_FIELDS} if isinstance(obj, dict) else obj
+    problem = key_problem(base, MANIFEST_FIELDS, "manifest")
     if problem:
         raise ManifestError(problem)
     assert isinstance(obj, dict)
+    if "pinned" in obj and not isinstance(obj["pinned"], bool):
+        raise ManifestError("pinned must be a JSON boolean when present")
     if not _non_empty_str(obj["release"]):
         raise ManifestError("release must be a non-empty string")
     if not _non_empty_str(obj["created_at"]):
