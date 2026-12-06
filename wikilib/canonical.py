@@ -1,8 +1,8 @@
 """Canonical bytes and digests for signed records (contract C6, WB-08).
 
 canonical_bytes is the single serialisation that gets hashed and signed. Key order in the
-input dict never changes the output. The helpers below are shared by manifest.py and
-approval.py so both apply the same field rules.
+input dict never changes the output. The helpers below are used by manifest.py so the
+field rules live in one place.
 """
 
 from __future__ import annotations

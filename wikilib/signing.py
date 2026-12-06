@@ -1,4 +1,4 @@
-"""Ed25519 signing for manifests and approval records (contract C6, WB-08).
+"""Ed25519 signing for manifests (contract C6, WB-08).
 
 P0 uses a local key pair (TrustConfig kind "ed25519-local"). Keys are passed in as PEM
 bytes and never stored by this module. kind "sigstore-keyless" is reserved for W3 and
