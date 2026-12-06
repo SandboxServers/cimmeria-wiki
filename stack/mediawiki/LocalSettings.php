@@ -142,10 +142,13 @@ $wgGrantPermissions['cimwiki-sync']['editsync'] = true;
 $wgGrantPermissions['cimwiki-sync']['editinterface'] = true;
 $wgGrantPermissions['cimwiki-sync']['editsitecss'] = true;
 $wgGrantPermissions['cimwiki-sync']['editsitejson'] = true;
+## Test-stack only: sysop seeding (3004, 3006, 3014) runs through the sysop bot password.
+$wgGrantPermissions['cimwiki-generated']['editgenerated'] = true;
 $wgGrantPermissionGroups['cimwiki-records'] = 'cimwiki';
 $wgGrantPermissionGroups['cimwiki-review'] = 'cimwiki';
 $wgGrantPermissionGroups['cimwiki-agentpages'] = 'cimwiki';
 $wgGrantPermissionGroups['cimwiki-sync'] = 'cimwiki';
+$wgGrantPermissionGroups['cimwiki-generated'] = 'cimwiki';
 
 ## Permission fence (D-WB9). Human groups are not fenced.
 $wgCimWikiFenceEnabled = true;
