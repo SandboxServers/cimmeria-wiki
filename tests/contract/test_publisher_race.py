@@ -50,17 +50,22 @@ def _sha_of(data: bytes) -> str:
 DEFINITE_ANSWERS = ("pre-merge", "post-merge")
 
 
-def _merge_answer(entries: list[dict], merged_sha: str, sent_sha: str) -> str:
-    """F4: which text the guard hashed on the merge path. Only pre-merge and post-merge are
-    definite; not-called and other are reported as they are and never count as an answer."""
+def _merge_answer(entries: list[dict], merged_sha: str, merged_lf_sha: str,
+                  sent_sha: str) -> tuple[str, str]:
+    """F4: which text the guard hashed on the merge path. Returns (answer, matched variant).
+    post-merge when received_sha256 equals sha256 of M or of M plus one trailing LF (MediaWiki
+    adds the newline); pre-merge when it equals sha256 of the sent text. Nothing else is a match:
+    not-called and other are reported as they are and never count as an answer."""
     if not entries:
-        return "not-called"
+        return "not-called", "-"
     seen = {entry.get("received_sha256") for entry in entries}
     if merged_sha in seen:
-        return "post-merge"
+        return "post-merge", "M"
+    if merged_lf_sha in seen:
+        return "post-merge", "M+LF"
     if sent_sha in seen:
-        return "pre-merge"
-    return "other"
+        return "pre-merge", "sent"
+    return "other", "-"
 
 
 def _which(stored: str, merged: str, sent: str, human: str) -> str:
@@ -173,6 +178,7 @@ class PublisherRaceTests(ContractTest):
         merged, trusted_entries = self._trusted_merge()
         control_ok = "alpha two" in merged and "beta two" in merged
         merged_sha = sha256_text(merged)
+        merged_lf_sha = sha256_text(merged + "\n")
         sent_sha = sha256_text(normalize(AB_A_CHANGED))
         # Race: the publisher saves A changed with baserevid=base while autoconfirmed changes B in
         # before_save. MediaWiki merges A and B (the merge path), then the guard sees the merge.
@@ -187,7 +193,9 @@ class PublisherRaceTests(ContractTest):
         refused = self._refusal(lambda: publish(
             self.api("publisher"), title, artifact, base, summary=SUMMARY, before_save=human_edit))
         race_entries = self._guard_entries(start, title)
-        answer = _merge_answer(race_entries, merged_sha, sent_sha)
+        answer, variant = _merge_answer(race_entries, merged_sha, merged_lf_sha, sent_sha)
+        lf_note = (" MediaWiki normalises the trailing newline: the guard hashed M plus one LF."
+                   if variant == "M+LF" else "")
         stored = self.api("sysop").latest(title)[1] or ""
         stored_which = _which(stored, merged, sent_sha, normalize(AB_B_CHANGED))
         pubs = self._publisher_revs(title, base)
@@ -218,9 +226,11 @@ class PublisherRaceTests(ContractTest):
             "F4 measured on the race title in case 1: publisher save with baserevid=base while an "
             "autoconfirmed B change landed in before_save, so MediaWiki merged A and B. The answer "
             "compares the received_sha256 of the race title's guard.log line with sha256 of the "
-            "trusted control merge text M (post-merge) and with sha256 of the sent text (pre-merge). "
-            f"Answer {answer}; the publish was {refused}; stored text {stored_which}. The trusted "
-            "control (guard not called: it returns early for non-ai-agent users) supplies M."))
+            "trusted control merge text M and of M plus one LF (post-merge) and with sha256 of the "
+            f"sent text (pre-merge). Answer {answer}, matched variant {variant}.{lf_note} "
+            f"The publish was {refused}; stored text {stored_which}. "
+            "The trusted control (guard not called: it returns early for non-ai-agent users) "
+            "supplies M."))
 
     # cases 2 and 3: two publishers at once, same account
 
