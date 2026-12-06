@@ -1,8 +1,14 @@
 {
   "check": "deploy-hooks",
-  "check_commit": "f6ecf93c0be660c0835937cafb0f86d57eaa45c4",
+  "check_commit": "f5b836ad79804e9d066149eacab76ff0c0ad0c95",
   "notes": "WB-18b prototype: deploy hooks and checkpoint in the release image as web.",
   "observations": [
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "pre-update before the bad-label run exits 0",
+      "ok": true
+    },
     {
       "actual": "True",
       "expected": "True",
@@ -10,8 +16,8 @@
       "ok": true
     },
     {
-      "actual": "{'Module:P0 probe': 7, 'Template:P0 probe': 3, 'Record:P0/1': 8, 'MediaWiki:Cimwiki-release.json': 21}",
-      "expected": "{'Module:P0 probe': 7, 'Template:P0 probe': 3, 'Record:P0/1': 8, 'MediaWiki:Cimwiki-release.json': 21}",
+      "actual": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
+      "expected": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
       "name": "no page written after a refused bundle",
       "ok": true
     },
@@ -22,9 +28,63 @@
       "ok": true
     },
     {
-      "actual": "72",
-      "expected": "72",
+      "actual": "14",
+      "expected": "14",
       "name": "one deploy.log line for the failure",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "run A pre-update exits 0",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "run A post-update exits non-zero",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "run A left its own marker in deploy-mode",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "run B pre-update exits 0",
+      "ok": true
+    },
+    {
+      "actual": "deploy 20261206T134522Z run=bc6343add95b1a12\n",
+      "expected": "deploy 20261206T134522Z run=bc6343add95b1a12\n",
+      "name": "run B pre-update keeps the hold of run A",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "run B post-update exits non-zero",
+      "ok": true
+    },
+    {
+      "actual": "deploy 20261206T134522Z run=bc6343add95b1a12\n",
+      "expected": "deploy 20261206T134522Z run=bc6343add95b1a12\n",
+      "name": "run A hold stays after run B succeeds",
+      "ok": true
+    },
+    {
+      "actual": "16",
+      "expected": "16",
+      "name": "one deploy.log line for run B",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "the line names deploy-mode-not-this-run",
       "ok": true
     },
     {
@@ -60,12 +120,24 @@
     {
       "actual": "0",
       "expected": "0",
+      "name": "strict-compare probe runs in the image and exits 0",
+      "ok": true
+    },
+    {
+      "actual": "{'string-1e3': 'differ', 'zero-vs-false': 'differ', 'int-vs-float': 'differ', 'key-order': 'same', 'crlf-trailing': 'same'}",
+      "expected": "{'string-1e3': 'differ', 'zero-vs-false': 'differ', 'int-vs-float': 'differ', 'key-order': 'same', 'crlf-trailing': 'same'}",
+      "name": "strict compare: 1e3 and 1000 differ, 0 and false differ, 1e3 float and 1000 int differ, key order and CRLF/trailing whitespace are tolerated",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
       "name": "post-update under read-only exits 0",
       "ok": true
     },
     {
-      "actual": "{'Module:P0 probe': 7, 'Template:P0 probe': 3, 'Record:P0/1': 8, 'MediaWiki:Cimwiki-release.json': 21}",
-      "expected": "{'Module:P0 probe': 7, 'Template:P0 probe': 3, 'Record:P0/1': 8, 'MediaWiki:Cimwiki-release.json': 21}",
+      "actual": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
+      "expected": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
       "name": "no page written under read-only",
       "ok": true
     },
@@ -94,8 +166,8 @@
       "ok": true
     },
     {
-      "actual": "{'Module:P0 probe': 7, 'Template:P0 probe': 3, 'Record:P0/1': 8, 'MediaWiki:Cimwiki-release.json': 21}",
-      "expected": "{'Module:P0 probe': 7, 'Template:P0 probe': 3, 'Record:P0/1': 8, 'MediaWiki:Cimwiki-release.json': 21}",
+      "actual": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
+      "expected": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
       "name": "second run adds no revision to any page",
       "ok": true
     },
@@ -233,7 +305,7 @@
     }
   ],
   "prototype": true,
-  "ran_at": "2026-12-06T13:11:25Z",
+  "ran_at": "2026-12-06T13:45:56Z",
   "result": "pass",
   "schema": "cimwiki-evidence/1",
   "stack": {
