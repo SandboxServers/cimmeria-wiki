@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from wikilib.stack import config_hash, db_query, load_stack, set_flag, stack_meta
+from wikilib.stack import _overlay_files, config_hash, db_query, load_stack, set_flag, stack_meta
 
 LOCK = {
     "mediawiki_image": "mediawiki:1.47@sha256:" + "a" * 64,
@@ -79,14 +79,36 @@ class ConfigHashTests(unittest.TestCase):
         self.assertNotEqual(self._changed("stack/mediawiki/LocalSettings.php", "<?php\n"), self.base)
         self.assertNotEqual(self._changed("stack/versions.lock.json", "{}\n"), self.base)
 
+    def test_overlay_listing_is_sorted_by_name(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(_remove_tree, root)
+        build_tree(root, overlays=[("alpha", "A\n"), ("beta", "B\n"), ("gamma", "G\n")])
+        active = root / "stack" / "state" / "overlays-active"
+        # The directory listing comes back unsorted; _overlay_files must still sort by name.
+        unsorted = [active / "gamma.php", active / "alpha.php", active / "beta.php"]
+        with mock.patch.object(Path, "glob", return_value=unsorted):
+            names = [path.name for path in _overlay_files(root)]
+        self.assertEqual(names, ["alpha.php", "beta.php", "gamma.php"])
+
     def test_overlay_order_on_disk_does_not_change_hash(self) -> None:
-        first = Path(tempfile.mkdtemp())
-        second = Path(tempfile.mkdtemp())
-        self.addCleanup(_remove_tree, first)
-        self.addCleanup(_remove_tree, second)
-        build_tree(first, overlays=[("alpha", "A\n"), ("beta", "B\n")])
-        build_tree(second, overlays=[("beta", "B\n"), ("alpha", "A\n")])
-        self.assertEqual(config_hash(first), config_hash(second))
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(_remove_tree, root)
+        build_tree(root, overlays=[("alpha", "A\n"), ("beta", "B\n"), ("gamma", "G\n")])
+        active = root / "stack" / "state" / "overlays-active"
+        in_name_order = config_hash(root)
+        unsorted = [active / "gamma.php", active / "alpha.php", active / "beta.php"]
+        with mock.patch.object(Path, "glob", return_value=unsorted):
+            self.assertEqual(config_hash(root), in_name_order)
+
+    def test_non_php_and_inactive_overlay_files_are_ignored(self) -> None:
+        state = self.root / "stack" / "state"
+        self.assertEqual([path.name for path in _overlay_files(self.root)], ["moderation.php"])
+        self.assertEqual(self._changed("stack/state/overlays-active/readme.txt", "notes\n"), self.base)
+        self.assertEqual(self._changed("stack/state/overlays-active/moderation.php.bak", "old\n"), self.base)
+        self.assertEqual(self._changed("stack/state/overlays-inactive/retired.php", "<?php // retired\n"), self.base)
+        _write(state / "overlays-active" / "folder.php" / "inner.txt", "not a file overlay\n")
+        self.assertEqual(config_hash(self.root), self.base)
+        self.assertEqual([path.name for path in _overlay_files(self.root)], ["moderation.php"])
 
 
 class StackStateTests(unittest.TestCase):
@@ -143,6 +165,29 @@ class StackStateTests(unittest.TestCase):
             with self.subTest(sql=sql), self.assertRaises(ValueError):
                 db_query(self.root, sql)
 
+    def test_db_query_refuses_backslash_commands_before_docker(self) -> None:
+        for sql in ("SELECT 1 \\! id", "SELECT 1\\G", "SELECT 1 \\. /etc/passwd", "SHOW TABLES \\s"):
+            with self.subTest(sql=sql), self.assertRaises(ValueError):
+                db_query(self.root, sql)
+
+    def test_db_query_refuses_line_breaks_before_docker(self) -> None:
+        for sql in ("SELECT 1\nFROM page", "SELECT 1\r\nFROM page", "SELECT 1\rFROM page"):
+            with self.subTest(sql=sql), self.assertRaises(ValueError):
+                db_query(self.root, sql)
+
+    def test_db_query_refuses_file_access_before_docker(self) -> None:
+        for sql in (
+            "SELECT 1 INTO OUTFILE '/tmp/x'",
+            "SELECT 1 into   outfile 'x'",
+            "SELECT 1 INTO\tDUMPFILE 'x'",
+            "SELECT 1 INTO/**/OUTFILE 'x'",
+            "SELECT LOAD_FILE('/etc/passwd')",
+            "select load_file ('x')",
+            "SELECT load_file`x`",
+        ):
+            with self.subTest(sql=sql), self.assertRaises(ValueError):
+                db_query(self.root, sql)
+
     def test_db_query_keeps_root_password_out_of_argv(self) -> None:
         _write(self.root / "stack" / "state" / ".env", "CIMWIKI_DB_ROOT_PASSWORD=pw-root-secret\n")
         completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="1\n", stderr="")
@@ -153,7 +198,13 @@ class StackStateTests(unittest.TestCase):
         self.assertFalse(any("pw-root-secret" in part for part in argv))
         self.assertIn("sh", argv)
         self.assertIn("MARIADB_ROOT_PASSWORD", " ".join(argv))
+        self.assertIn("--skip-named-commands", " ".join(argv))
         self.assertEqual(argv[-1], "SELECT 1")
+
+    def test_stack_meta_raises_when_stack_json_is_missing(self) -> None:
+        (self.root / "stack" / "state" / "stack.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            stack_meta(self.root)
 
 
 def _remove_tree(path: Path) -> None:

@@ -18,6 +18,11 @@ FLAG_NAMES = ("deploy-mode", "read-only")
 DB_NAME = "wiki"
 DB_ROOT_KEY = "CIMWIKI_DB_ROOT_PASSWORD"
 READ_ONLY_SQL = re.compile(r"\s*(select|show)\b", re.IGNORECASE)
+# Server-side file access. Whitespace or an inline comment may separate INTO from OUTFILE/DUMPFILE.
+FILE_ACCESS_SQL = re.compile(
+    r"\binto(?:\s|/\*.*?\*/)+(?:outfile|dumpfile)\b|\bload_file\b",
+    re.IGNORECASE | re.DOTALL,
+)
 ENV_LINE = re.compile(r"^([A-Z0-9_]+)=(.*)$")
 
 
@@ -114,7 +119,7 @@ def config_hash(root: Path) -> str:
 def stack_meta(root: Path) -> dict:
     """The "stack" object of contract C5, built from the lock file and the state folder."""
     lock = _lock(root)
-    cfg = _read_json(_state(root) / "stack.json") if (_state(root) / "stack.json").is_file() else {}
+    cfg = _read_json(_state(root) / "stack.json")
     web = str(cfg.get("web_image") or _env(root).get("WEB_IMAGE", ""))
     return {
         "mediawiki": str(lock["mediawiki_version"]),
@@ -133,20 +138,32 @@ def stack_meta(root: Path) -> dict:
 def db_query(root: Path, sql: str) -> list[list[str]]:
     """Run one SELECT or SHOW in the wiki database and return rows of tab-split columns.
 
-    Anything that does not start with SELECT or SHOW, or that contains a semicolon, raises
-    ValueError before Docker is called. The root password is never placed in docker argv: the
-    container already holds MARIADB_ROOT_PASSWORD, and sh -c expands it there (contract C7).
+    Refused with ValueError before Docker is called: anything that does not start with SELECT
+    or SHOW; any semicolon (so a valid query with a literal semicolon, even inside a string, is
+    refused too); any backslash (mariadb client commands such as \\! and \\. and escapes such as
+    \\G); any CR or LF; and INTO OUTFILE, INTO DUMPFILE or LOAD_FILE in any case and spacing.
+    The mariadb client runs with --skip-named-commands as a second guard.
+
+    The root password is read inside the container, not passed from the host. This is an
+    intentional deviation from the C7 wording: the container already holds
+    MARIADB_ROOT_PASSWORD, sh -c expands it there, and it never appears in docker argv.
     The SQL reaches sh as a positional argument, not as shell text.
     """
     if not READ_ONLY_SQL.match(sql or ""):
         raise ValueError("db_query accepts only SELECT or SHOW statements")
     if ";" in sql:
         raise ValueError("db_query refuses statements that contain a semicolon")
+    if "\\" in sql:
+        raise ValueError("db_query refuses backslashes (mariadb client commands and escapes)")
+    if "\r" in sql or "\n" in sql:
+        raise ValueError("db_query refuses statements with a line break")
+    if FILE_ACCESS_SQL.search(sql):
+        raise ValueError("db_query refuses INTO OUTFILE, INTO DUMPFILE and LOAD_FILE")
     if not _env(root).get(DB_ROOT_KEY, ""):
         raise RuntimeError(f"{DB_ROOT_KEY} is missing from state/.env; run stack.ps1 up")
     project = str(_read_json(_state(root) / "stack.json")["project"])
     compose = str(Path(root) / "stack" / "compose.yaml")
-    script = f'mariadb -N -B -u root -p"$MARIADB_ROOT_PASSWORD" {DB_NAME} -e "$1"'
+    script = f'mariadb --skip-named-commands -N -B -u root -p"$MARIADB_ROOT_PASSWORD" {DB_NAME} -e "$1"'
     cmd = [
         "docker", "compose", "-p", project, "-f", compose,
         "exec", "-T", "db", "sh", "-c", script, "db_query", sql,
