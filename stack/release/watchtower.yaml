@@ -26,8 +26,10 @@ services:
       com.centurylinklabs.watchtower.scope: cimwiki
 
   # Throwaway bystander: a second scoped container with no enable label. Watchtower must not update it.
+  # profiles: up skips it (its image is seeded by the contract test); the test starts it by name.
   bystander:
     image: 127.0.0.1:${REG_PORT:?run release.ps1 registry-up first}/cimwiki-bystander:live
+    profiles: ["bystander"]
     command: ["sleep", "infinity"]
     networks:
       - edge
