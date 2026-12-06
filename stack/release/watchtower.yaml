@@ -1,5 +1,5 @@
 # Local Watchtower override for the THROWAWAY stack only (WB-18c). Loopback, not the colo file.
-# Use: stack.ps1 up -ComposeOverride release\watchtower.yaml (stack.ps1 stores the path and adds -f).
+# Use from the repo root: stack.ps1 up -ComposeOverride stack/release/watchtower.yaml (stack.ps1 stores the path and adds -f).
 # Only web carries the enable label. db, files, bystander and watchtower carry the scope label.
 # The socket is mounted :ro, but :ro does not limit the Docker API. The real limit is the scope
 # and --label-enable: Watchtower touches only containers that carry both labels.
