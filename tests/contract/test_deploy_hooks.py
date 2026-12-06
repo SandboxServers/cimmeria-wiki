@@ -73,6 +73,12 @@ def _read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
+def _write_flag(path: Path, text: str) -> None:
+    """Write a flag file with LF endings. The hooks read it with head -n 1 and keep a trailing CR, so a
+    CRLF write from Windows (write_text) would make the run id and the hold marker never match."""
+    path.write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
+
+
 def _checkpoint_names() -> set[str]:
     if not CHECKPOINTS.is_dir():
         return set()
@@ -233,7 +239,7 @@ class DeployHooksTest(ContractTest):
     def test_human_deploy_mode_is_never_cleared(self) -> None:
         hold = "operator hold, do not clear\n"
         flag = FLAGS / "deploy-mode"
-        flag.write_text(hold, encoding="utf-8")
+        _write_flag(flag, hold)
         before = _run(_compose(self.stack.project, "exec", "-T", "web", "sh", "-c", "ls -1 /cimwiki/checkpoints | wc -l"))
         pre = self._hook("pre-update.sh")
         self._check("pre-update with a human hold exits 75", 75, pre.returncode)
@@ -245,7 +251,7 @@ class DeployHooksTest(ContractTest):
                     before.stdout.strip(), _run(_compose(self.stack.project, "exec", "-T", "web", "sh", "-c", "ls -1 /cimwiki/checkpoints | wc -l")).stdout.strip())
 
     def test_post_update_read_only_writes_nothing(self) -> None:
-        (FLAGS / "read-only").write_text("on\n", encoding="utf-8")
+        _write_flag(FLAGS / "read-only", "on\n")
         before = self._bundle_snapshot()
         done = self._hook("post-update.sh")
         self._check("post-update under read-only exits 0", 0, done.returncode)
@@ -297,7 +303,7 @@ class DeployHooksTest(ContractTest):
         self._check("post-update clears deploy-mode", False, (FLAGS / "deploy-mode").exists())
 
     def test_pre_update_read_only_skips_and_writes_nothing(self) -> None:
-        (FLAGS / "read-only").write_text("on\n", encoding="utf-8")
+        _write_flag(FLAGS / "read-only", "on\n")
         before = _checkpoint_names()
         done = self._hook("pre-update.sh")
         self._check("pre-update under read-only exits 75", 75, done.returncode)
@@ -328,8 +334,8 @@ class DeployHooksTest(ContractTest):
         # background post-update runs. deploy-run holds the flag's id, so post-update clears the hold once
         # health passes.
         run_id = os.urandom(8).hex()
-        (FLAGS / "deploy-mode").write_text(f"deploy 20260101T000000Z run={run_id}\n", encoding="utf-8")
-        (FLAGS / "deploy-run").write_text(f"{run_id}\n", encoding="utf-8")
+        _write_flag(FLAGS / "deploy-mode", f"deploy 20260101T000000Z run={run_id}\n")
+        _write_flag(FLAGS / "deploy-run", f"{run_id}\n")
         before = _read_text(DEPLOY_LOG).count("restart during hold")
         self._start_web(self.image)
         expected = f"restart during hold flag=deploy run={run_id} deploy-run={run_id}"
@@ -373,6 +379,7 @@ class DeployHooksTest(ContractTest):
                         "key-order": "same", "crlf-trailing": "same", "empty-object-vs-array": "differ"}, actual)
 
     def test_numeric_forms_install_twice_adds_one_revision_each(self) -> None:
+        # WB-19a step 5. The synthetic numeric-forms fixture is copied into this web container as its data export;
         # WB-19a step 5. The synthetic numeric-forms fixture is copied into this web container as its data export;
         # tearDownClass recreates web from the stack default, which drops the copy. The first install writes one
         # revision per record, and the second writes nothing and does not refuse.
