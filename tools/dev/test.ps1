@@ -78,6 +78,41 @@ if ($Lint) {
             $ran++
             & docker compose -f stack/compose.yaml config -q 2>&1 | ForEach-Object { "$_" } | Out-Host
             if ($LASTEXITCODE -ne 0) { $failed++; Write-Output 'lint: docker compose config failed' }
+        $stackOverride = Join-Path $W 'stack\release\watchtower.yaml'
+        if (Test-Path -LiteralPath $stackOverride -PathType Leaf) {
+            $ran++
+            # REG_PORT is a placeholder for this call only; it is restored after the call.
+            $savedRegPort = [Environment]::GetEnvironmentVariable('REG_PORT')
+            [Environment]::SetEnvironmentVariable('REG_PORT', '5000')
+            try {
+                & docker compose -f stack/compose.yaml -f stack/release/watchtower.yaml config -q 2>&1 | ForEach-Object { "$_" } | Out-Host
+                $overrideCode = $LASTEXITCODE
+            } finally {
+                [Environment]::SetEnvironmentVariable('REG_PORT', $savedRegPort)
+            }
+            if ($overrideCode -ne 0) { $failed++; Write-Output 'lint: docker compose config with stack/release/watchtower.yaml failed' }
+        }
+
+        $coloCompose = Join-Path $W 'deploy\colo\compose.yaml'
+        $coloEnv = Join-Path $W 'deploy\colo\env.example'
+        if ((Test-Path -LiteralPath $coloCompose -PathType Leaf) -and (Test-Path -LiteralPath $coloEnv -PathType Leaf)) {
+            $ran++
+            # One placeholder per name in env.example, set in this process only; nothing is written to disk.
+            $names = @(Get-Content -LiteralPath $coloEnv | Where-Object { $_ -match '^[A-Z][A-Z0-9_]*=' } | ForEach-Object { ($_ -split '=', 2)[0] })
+            $saved = @{}
+            foreach ($n in $names) {
+                $saved[$n] = [Environment]::GetEnvironmentVariable($n)
+                $value = if ($n -eq 'WATCHTOWER_NOTIFICATIONS_LEVEL') { 'info' } else { 'placeholder' }
+                [Environment]::SetEnvironmentVariable($n, $value)
+            }
+            try {
+                & docker compose -f deploy/colo/compose.yaml config -q 2>&1 | ForEach-Object { "$_" } | Out-Host
+                $coloCode = $LASTEXITCODE
+            } finally {
+                foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
+            }
+            if ($coloCode -ne 0) { $failed++; Write-Output 'lint: docker compose config for deploy/colo failed' }
+        }
         }
     } finally {
         Pop-Location

@@ -16,6 +16,7 @@ __pycache__/
 *.pyc
 stack/state/
 stack/vendor/
+deploy/colo/state/
 
 # OS noise
 Thumbs.db

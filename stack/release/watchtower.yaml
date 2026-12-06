@@ -1,0 +1,56 @@
+# Local Watchtower override for the THROWAWAY stack only (WB-18c). Loopback, not the colo file.
+# Use from the repo root: stack.ps1 up -ComposeOverride stack/release/watchtower.yaml (stack.ps1 stores the path and adds -f).
+# Only web carries the enable label. db, files, bystander and watchtower carry the scope label.
+# The socket is mounted :ro, but :ro does not limit the Docker API. The real limit is the scope
+# and --label-enable: Watchtower touches only containers that carry both labels.
+# Watchtower image: the maintained fork ghcr.io/nicholas-fedor/watchtower (the containrrr image is
+# archived). Index digest of tag 1.24.3, read 2026-12-06 with docker buildx imagetools inspect.
+# Lifecycle labels, scope and enable labels, and the flags above were read from the fork at v1.24.3.
+# Watchtower runs in a container, so 127.0.0.1 inside it is not the host. Its registry digest
+# request may fall back to a pull through the daemon, which reaches the loopback registry.
+services:
+  web:
+    build: !reset null
+    image: 127.0.0.1:${REG_PORT:?run release.ps1 registry-up first}/cimwiki-release:live
+    pull_policy: always
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: cimwiki
+
+  db:
+    labels:
+      com.centurylinklabs.watchtower.scope: cimwiki
+
+  files:
+    labels:
+      com.centurylinklabs.watchtower.scope: cimwiki
+
+  # Throwaway bystander: a second scoped container with no enable label. Watchtower must not update it.
+  # profiles: up skips it (its image is seeded by the contract test); the test starts it by name.
+  bystander:
+    image: 127.0.0.1:${REG_PORT:?run release.ps1 registry-up first}/cimwiki-bystander:live
+    profiles: ["bystander"]
+    command: ["sleep", "infinity"]
+    networks:
+      - edge
+    labels:
+      com.centurylinklabs.watchtower.scope: cimwiki
+
+  watchtower:
+    image: ghcr.io/nicholas-fedor/watchtower@sha256:849df619799241d19611336404e47d6a1c38373b1da5210aaaa1c3abd70d4187
+    profiles: ["watchtower"]
+    command:
+      - --scope
+      - cimwiki
+      - --label-enable
+      - --interval
+      - "300"
+      - --enable-lifecycle-hooks
+      - --include-restarting
+    environment:
+      WATCHTOWER_RUN_ONCE: ${WATCHTOWER_RUN_ONCE:-false}
+      WATCHTOWER_DEBUG: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    labels:
+      com.centurylinklabs.watchtower.scope: cimwiki

@@ -51,6 +51,19 @@ class StackPs1Test(unittest.TestCase):
     def test_probe_schema_override_is_gone(self) -> None:
         self.assertNotIn("CIMWIKI_PROBE_SCHEMA", self.text)
 
+    def test_down_composes_every_profile_so_the_bystander_goes(self) -> None:
+        start = self.text.index("function Invoke-Down {")
+        down = self.text[start:self.text.index("function Assert-StackUp {", start)]
+        compose = "Invoke-ComposeRaw @('--profile', '*', 'down', '-v', '--rmi', 'local')"
+        self.assertIn(compose, down)
+        # The REG_PORT placeholder is set before the compose call and restored after it.
+        self.assertLess(down.index("$env:REG_PORT = '1'"), down.index(compose))
+        self.assertLess(down.index(compose), down.index("$env:REG_PORT = $savedPort"))
+
+    def test_down_is_refused_with_a_compose_override(self) -> None:
+        self.assertIn("if ($ComposeOverride -and $Command -ne 'up') { throw '-ComposeOverride is accepted only with up' }",
+                      self.text)
+
 
 class ComposeTest(unittest.TestCase):
     def setUp(self) -> None:
