@@ -152,7 +152,12 @@ $wgGrantPermissionGroups['cimwiki-generated'] = 'cimwiki';
 
 ## Throwaway test stack only: the matrix creates many pages per minute from
 ## the bot accounts, so wiki-side rate limits are disabled here. Not for any live wiki.
-$wgRateLimits = [];
+## Applied only when CIMWIKI_SERVER is a loopback URL (stack.ps1 writes it); any other
+## or unset server keeps the default limits.
+$cimwikiServerEnv = (string)getenv( 'CIMWIKI_SERVER' );
+if ( preg_match( '#^http://127\.0\.0\.1(:\d+)?$#', $cimwikiServerEnv ) === 1 ) {
+	$wgRateLimits = [];
+}
 
 ## Permission fence (D-WB9). Human groups are not fenced.
 $wgCimWikiFenceEnabled = true;
