@@ -1,6 +1,6 @@
 {
   "check": "publisher-retry-after-timeout",
-  "check_commit": "ed0c4ed4922f4d2885eb82f0d556d3cb66235165",
+  "check_commit": "7210393fec7e7bae18fa5765d108d914962cfe5f",
   "notes": "guard delay 300 ms (overlay p0-guard-delay on)",
   "observations": [
     {
@@ -23,7 +23,7 @@
     }
   ],
   "prototype": true,
-  "ran_at": "2026-12-06T10:59:10Z",
+  "ran_at": "2026-12-06T11:32:16Z",
   "result": "pass",
   "schema": "cimwiki-evidence/1",
   "stack": {

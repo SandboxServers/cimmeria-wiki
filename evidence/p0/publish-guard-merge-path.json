@@ -1,8 +1,14 @@
 {
   "check": "publish-guard-merge-path",
-  "check_commit": "ed0c4ed4922f4d2885eb82f0d556d3cb66235165",
-  "notes": "guard delay 300 ms (overlay p0-guard-delay on); F4 measured on a control page: trusted (guard not called: it returns early for non-ai-agent users) and ai-agent without baserevid. Answer pre-merge; ai-agent outcome refuse:cimwiki-publishguard-refused; guard lines for the control title 1; the race title is not read for F4.",
+  "check_commit": "7210393fec7e7bae18fa5765d108d914962cfe5f",
+  "notes": "guard delay 300 ms (overlay p0-guard-delay on); F4 measured on the race title in case 1: publisher save with baserevid=base while an autoconfirmed B change landed in before_save, so MediaWiki merged A and B. The answer compares the received_sha256 of the race title's guard.log line with sha256 of the trusted control merge text M and of M plus one LF (post-merge) and with sha256 of the sent text (pre-merge). Answer post-merge, matched variant M+LF. MediaWiki normalises the trailing newline: the guard hashed M plus one LF. The publish was refuse:api:cimwiki-publishguard-refused; stored text human. The trusted control (guard not called: it returns early for non-ai-agent users) supplies M.",
   "observations": [
+    {
+      "actual": "both-changed",
+      "expected": "both-changed",
+      "name": "trusted-merge-text",
+      "ok": true
+    },
     {
       "actual": "0",
       "expected": "0",
@@ -10,20 +16,26 @@
       "ok": true
     },
     {
-      "actual": "pre-merge",
-      "expected": "pre-merge or post-merge",
-      "name": "ai-agent-guard-answer",
+      "actual": "1",
+      "expected": "1",
+      "name": "race-guard-lines",
       "ok": true
     },
     {
-      "actual": "other",
-      "expected": "observation",
-      "name": "ai-agent-stored-text",
+      "actual": "post-merge",
+      "expected": "pre-merge or post-merge",
+      "name": "race-guard-answer",
+      "ok": true
+    },
+    {
+      "actual": "human",
+      "expected": "human",
+      "name": "race-stored-text",
       "ok": true
     }
   ],
   "prototype": true,
-  "ran_at": "2026-12-06T10:59:08Z",
+  "ran_at": "2026-12-06T11:32:13Z",
   "result": "finding",
   "schema": "cimwiki-evidence/1",
   "stack": {
