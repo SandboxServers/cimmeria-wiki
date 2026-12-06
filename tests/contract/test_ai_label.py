@@ -103,6 +103,12 @@ class AiLabelTest(ContractTest):
         self.assertNotIn(TAG, tags)
 
     def test_4_sysop_cannot_remove_tag_from_publisher_revision(self) -> None:
+        """Regression guard for core and rights, not for a software hook (WB-11b ruling).
+
+        MediaWiki core refuses a hand-removal of a revision tag (tags-update-remove-not-allowed-one)
+        and ai-agent lacks applychangetags. This case fails if core or the rights change lets the
+        tag be removed by hand.
+        """
         title = self.unique_title("Agent", "AiLabelRemove")
         revid = self._publish_new(title, "== Remove ==\ntag removal probe")
         sysop = self.api("sysop")
@@ -115,6 +121,11 @@ class AiLabelTest(ContractTest):
         self.assertTrue(still)
 
     def test_5_publisher_cannot_add_tag_to_trusted_revision(self) -> None:
+        """Regression guard for core and rights, not for a software hook (WB-11b ruling).
+
+        MediaWiki core refuses a hand-add of the tag (api:badtags) and ai-agent lacks
+        applychangetags. This case fails if core or the rights change lets the tag be added by hand.
+        """
         title = self.unique_title("", "AiLabelAdd")
         reply = self.api("trusted").edit(title, "== Add ==\nhuman text", "WB-11b human add")
         revid = int(reply["edit"]["newrevid"])
@@ -146,6 +157,18 @@ class AiLabelTest(ContractTest):
                       f"errors={','.join(errors) or 'none'} seconds={elapsed:.1f}", ok)
         self.assertEqual(errors, [])
         self.assertLess(elapsed, BURST_LIMIT_SECONDS)
+
+    def test_8_tag_is_active_in_tag_list(self) -> None:
+        """ChangeTagsListActive (AiEditTag): with the hook removed the tag stays defined but not active.
+
+        Live check (WB-11b): after an ai-agent edit the tag reported active=false without the hook,
+        so the hook is needed and this case fails when it is reverted.
+        """
+        reply = self.api("sysop").get(action="query", list="tags", tgprop="active|defined")
+        item = next((tag for tag in reply["query"]["tags"] if tag.get("name") == TAG), {})
+        active = bool(item.get("active"))
+        self._observe("case 8 tag active in list=tags", "active", f"active={active}", active)
+        self.assertTrue(active)
 
     def test_7_publisher_userinfo_lacks_bot(self) -> None:
         info = self.api("publisher").userinfo()

@@ -60,37 +60,6 @@ final class AiEditTag {
 	}
 
 	/**
-	 * ChangeTagsAllowedAdd handler. Removes the tag from the set a user may add by hand, so
-	 * action=tag&add=cimwiki-ai is refused for everyone.
-	 *
-	 * @param array &$allowedTags Tags the user may add
-	 * @param array $addTags Tags the request adds
-	 * @param mixed $user The acting authority
-	 * @return bool Always true; the tag is removed from the allowed set, not refused by error
-	 */
-	public static function onChangeTagsAllowedAdd( array &$allowedTags, array $addTags, $user ): bool {
-		$allowedTags = array_values( array_diff( $allowedTags, [ self::TAG ] ) );
-		return true;
-	}
-
-	/**
-	 * ChangeTagCanDelete handler. Refuses to delete the tag, so it cannot be removed from the
-	 * wiki by hand.
-	 *
-	 * @param string $tag The tag asked about
-	 * @param mixed $user The acting user (core passes a User object)
-	 * @param mixed &$status The status returned to the caller
-	 * @return bool false refuses the deletion for the cimwiki-ai tag; true leaves other tags to core
-	 */
-	public static function onChangeTagCanDelete( $tag, $user, &$status ): bool {
-		if ( $tag !== self::TAG ) {
-			return true;
-		}
-		$status = \MediaWiki\Status\Status::newFatal( 'cimwiki-ai-tag-refused' );
-		return false;
-	}
-
-	/**
 	 * Whether a performer is in the ai-agent group.
 	 *
 	 * @param mixed $performer A UserIdentity, or null

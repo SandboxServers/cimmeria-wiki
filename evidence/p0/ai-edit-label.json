@@ -1,6 +1,6 @@
 {
   "check": "ai-edit-label",
-  "check_commit": "eebabaf86c916425ae4c926ae56256f021dc0fff",
+  "check_commit": "473b4024e2c357d6c3db71970f082bd8ac2b86e2",
   "notes": "WB-11b cimwiki-ai tag; prototype result, not a launch gate",
   "observations": [
     {
@@ -28,7 +28,7 @@
       "ok": true
     },
     {
-      "actual": "refused=True tag_kept=True reason=reply:{\"errors\": [{\"code\": \"tags-update-remove-not-allowed-one\", \"message\": \"tags-update-remove-not-allowed-one\", \"params\": [{\"list\": [\"cimwiki-ai\"], \"type\": \"text\"}, 1], \"type\": \"error\"}], \"revid\": 1142, \"status\": \"failure\"}",
+      "actual": "refused=True tag_kept=True reason=reply:{\"errors\": [{\"code\": \"tags-update-remove-not-allowed-one\", \"message\": \"tags-update-remove-not-allowed-one\", \"params\": [{\"list\": [\"cimwiki-ai\"], \"type\": \"text\"}, 1], \"type\": \"error\"}], \"revid\": 518, \"status\": \"failure\"}",
       "expected": "refused, tag kept",
       "name": "case 4 sysop remove refused",
       "ok": true
@@ -40,7 +40,7 @@
       "ok": true
     },
     {
-      "actual": "errors=none seconds=7.3",
+      "actual": "errors=none seconds=5.2",
       "expected": "0 errors, under 60 s",
       "name": "case 6 30 edits in under 60 s",
       "ok": true
@@ -50,10 +50,16 @@
       "expected": "bot absent",
       "name": "case 7 publisher has no bot",
       "ok": true
+    },
+    {
+      "actual": "active=True",
+      "expected": "active",
+      "name": "case 8 tag active in list=tags",
+      "ok": true
     }
   ],
   "prototype": true,
-  "ran_at": "2026-12-06T12:16:57Z",
+  "ran_at": "2026-12-06T12:33:05Z",
   "result": "pass",
   "schema": "cimwiki-evidence/1",
   "stack": {

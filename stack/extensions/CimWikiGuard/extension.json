@@ -23,9 +23,7 @@
 		"LoadExtensionSchemaUpdates": "CimWikiGuard\\ProbeSchema::onLoadExtensionSchemaUpdates",
 		"ListDefinedTags": "CimWikiGuard\\AiEditTag::onListDefinedTags",
 		"ChangeTagsListActive": "CimWikiGuard\\AiEditTag::onChangeTagsListActive",
-		"RecentChange_save": "CimWikiGuard\\AiEditTag::onRecentChange_save",
-		"ChangeTagsAllowedAdd": "CimWikiGuard\\AiEditTag::onChangeTagsAllowedAdd",
-		"ChangeTagCanDelete": "CimWikiGuard\\AiEditTag::onChangeTagCanDelete"
+		"RecentChange_save": "CimWikiGuard\\AiEditTag::onRecentChange_save"
 	},
 	"manifest_version": 2
 }
