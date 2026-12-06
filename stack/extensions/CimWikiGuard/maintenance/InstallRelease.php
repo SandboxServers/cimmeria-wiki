@@ -127,20 +127,37 @@ class InstallRelease extends Maintenance {
 	private function save( MediaWikiServices $services, array $item ): bool {
 		$title = $item['title'];
 		$page = $services->getWikiPageFactory()->newFromTitle( $title );
-		$new = ContentHandler::makeContent( $item['text'], $title );
+		$new = $item['text'];
 		$existing = $page->getContent();
-		if ( $existing !== null && $existing->equals( $new ) ) {
+		if ( $existing !== null && self::same( $existing->getText(), $new ) ) {
 			return false;
 		}
 		$updater = $page->newPageUpdater( $item['user'] );
-		$updater->setContent( SlotRecord::MAIN, $new );
+		$updater->setContent( SlotRecord::MAIN, ContentHandler::makeContent( $new, $title ) );
 		$updater->saveRevision( CommentStoreComment::newUnsavedComment( $item['summary'] ) );
-		// MediaWiki 1.47 has no PageUpdater::wasSaved(). The save is confirmed by reading the page back.
+		// MediaWiki 1.47 has no save-status method on PageUpdater that this code can rely on. The save is
+		// confirmed by reading the page back.
 		$after = $services->getWikiPageFactory()->newFromTitle( $title )->getContent();
-		if ( $after === null || !$after->equals( $new ) ) {
+		if ( $after === null || !self::same( $after->getText(), $new ) ) {
 			$this->refuse( 'save failed for ' . $title->getPrefixedText() );
 		}
 		return true;
+	}
+
+	/**
+	 * MediaWiki keeps a page's text after its own normalisation: trailing whitespace is trimmed, and a JSON page
+	 * is re-encoded on save (the release page comes back beautified). The stored and the baked text are the
+	 * same when they match after the trim, or when both decode to the same JSON array.
+	 */
+	private static function same( ?string $stored, string $baked ): bool {
+		$a = rtrim( str_replace( "\r\n", "\n", (string)$stored ) );
+		$b = rtrim( str_replace( "\r\n", "\n", $baked ) );
+		if ( $a === $b ) {
+			return true;
+		}
+		$x = json_decode( $a, true );
+		$y = json_decode( $b, true );
+		return is_array( $x ) && is_array( $y ) && $x == $y;
 	}
 
 	private function releaseText(): string {

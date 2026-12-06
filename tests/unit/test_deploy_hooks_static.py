@@ -177,7 +177,17 @@ class InstallReleaseTest(unittest.TestCase):
         # MediaWiki 1.47 has no PageUpdater::wasSaved(); calling it failed every install.
         self.assertNotIn("wasSaved", self.text)
         self.assertIn("newFromTitle( $title )->getContent();", self.text)
-        self.assertIn("!$after->equals( $new )", self.text)
+        self.assertIn("!self::same( $after->getText(), $new )", self.text)
+
+    def test_comparisons_use_the_pre_save_transformed_content(self) -> None:
+        # MediaWiki re-encodes the JSON release page on save, so the stored text is compared as decoded JSON.
+        # MediaWiki 1.47 has no Content::preSaveTransform(), so the comparison is done here.
+        self.assertIn("function same(", self.text)
+        self.assertIn("is_array( $x ) && is_array( $y ) && $x == $y", self.text)
+        self.assertIn("self::same( $existing->getText(), $new )", self.text)
+        self.assertIn("!self::same( $after->getText(), $new )", self.text)
+        self.assertNotIn("preSaveTransform", self.text)
+        self.assertNotIn("$existing->equals", self.text)
 
 
 class DockerfileReleaseTest(unittest.TestCase):
