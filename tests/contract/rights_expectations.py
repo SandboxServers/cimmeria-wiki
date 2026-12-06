@@ -108,7 +108,7 @@ REQUIRED_RIGHTS: dict[str, frozenset[str]] = {
     "import-bot": frozenset({"edit", "createpage", "editrecord"}),
     "sync-bot": frozenset({"edit", "createpage", "editsync", "editinterface",
                            "editsitecss", "editsitejson"}),
-    "publisher": frozenset({"edit", "createpage", "editagentpages", "editreview"}),
+    "publisher": frozenset({"edit", "createpage", "editagentpages", "editreview", "noratelimit"}),
     "feedback-bot": frozenset({"edit", "createpage"}),
 }
 
@@ -123,7 +123,7 @@ FORBIDDEN_RIGHTS: dict[str, frozenset[str]] = {
                              "editgenerated", "editagentpages"}),
     "sync-bot": frozenset({"editrecord", "editreview", "editagentpages", "editgenerated",
                            "editsitejs"}),
-    "publisher": AI_AGENT_REVOKED | frozenset({"editrecord", "editsync", "editgenerated"}),
+    "publisher": AI_AGENT_REVOKED | frozenset({"editrecord", "editsync", "editgenerated", "bot"}),
     "feedback-bot": frozenset({"editrecord", "editreview", "editagentpages", "editsync",
                                "editgenerated", "editinterface", "editsitecss", "editsitejs",
                                "editsitejson"}),

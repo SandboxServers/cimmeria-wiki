@@ -114,6 +114,7 @@ $wgGroupPermissions['ai-agent']['edit'] = true;
 $wgGroupPermissions['ai-agent']['createpage'] = true;
 $wgGroupPermissions['ai-agent']['editagentpages'] = true;
 $wgGroupPermissions['ai-agent']['editreview'] = true;
+$wgGroupPermissions['ai-agent']['noratelimit'] = true;
 
 $wgRevokePermissions['ai-agent'] = [
 	'move' => true,
