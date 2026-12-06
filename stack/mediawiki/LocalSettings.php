@@ -142,10 +142,22 @@ $wgGrantPermissions['cimwiki-sync']['editsync'] = true;
 $wgGrantPermissions['cimwiki-sync']['editinterface'] = true;
 $wgGrantPermissions['cimwiki-sync']['editsitecss'] = true;
 $wgGrantPermissions['cimwiki-sync']['editsitejson'] = true;
+## Test-stack only: sysop seeding (3004, 3006, 3014) runs through the sysop bot password.
+$wgGrantPermissions['cimwiki-generated']['editgenerated'] = true;
 $wgGrantPermissionGroups['cimwiki-records'] = 'cimwiki';
 $wgGrantPermissionGroups['cimwiki-review'] = 'cimwiki';
 $wgGrantPermissionGroups['cimwiki-agentpages'] = 'cimwiki';
 $wgGrantPermissionGroups['cimwiki-sync'] = 'cimwiki';
+$wgGrantPermissionGroups['cimwiki-generated'] = 'cimwiki';
+
+## Throwaway test stack only: the matrix creates many pages per minute from
+## the bot accounts, so wiki-side rate limits are disabled here. Not for any live wiki.
+## Applied only when CIMWIKI_SERVER is a loopback URL (stack.ps1 writes it); any other
+## or unset server keeps the default limits.
+$cimwikiServerEnv = (string)getenv( 'CIMWIKI_SERVER' );
+if ( preg_match( '#^http://127\.0\.0\.1(:\d+)?$#', $cimwikiServerEnv ) === 1 ) {
+	$wgRateLimits = [];
+}
 
 ## Permission fence (D-WB9). Human groups are not fenced.
 $wgCimWikiFenceEnabled = true;

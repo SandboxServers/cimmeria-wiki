@@ -4,6 +4,7 @@ Opt-in configuration, one file per experiment. `stack.ps1 up -Overlay <name>` co
 
 Overlays added so far:
 
+p0-fence-off.php: WB-12 switches $wgCimWikiFenceEnabled off to measure the core-only rights result.
 p0-upload-a.php: WB-14 upload queue configuration (a). Moderation on; text edits bypass it through the ModerationIntercept handler unless the breaker flag is set; uploads stay queued.
 
 Later packets add one line per overlay here, in the form `<name>.php: <packet> <one-line purpose>`.
