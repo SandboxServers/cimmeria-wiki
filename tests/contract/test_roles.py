@@ -50,6 +50,10 @@ class RoleTests(ContractTest):
                 implicit = self.api(role).userinfo()["implicitgroups"]
                 self.assertIn("autoconfirmed", implicit)
 
+    def test_user_role_is_not_autoconfirmed(self) -> None:
+        implicit = self.api("user").userinfo()["implicitgroups"]
+        self.assertNotIn("autoconfirmed", implicit)
+
 
 if __name__ == "__main__":
     unittest.main()
