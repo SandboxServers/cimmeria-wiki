@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-FLAG_NAMES = ("deploy-mode", "read-only")
+FLAG_NAMES = ("deploy-mode", "read-only", "breaker")
 DB_NAME = "wiki"
 DB_ROOT_KEY = "CIMWIKI_DB_ROOT_PASSWORD"
 READ_ONLY_SQL = re.compile(r"\s*(select|show)\b", re.IGNORECASE)
