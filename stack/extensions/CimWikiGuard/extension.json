@@ -20,7 +20,13 @@
 		"EditFilterMergedContent": "CimWikiGuard\\PublishGuard::onEditFilterMergedContent",
 		"getUserPermissionsErrors": "CimWikiGuard\\NamespaceFence::onGetUserPermissionsErrors",
 		"ModerationIntercept": "CimWikiGuard\\UploadOnlyModeration::onModerationIntercept",
-		"LoadExtensionSchemaUpdates": "CimWikiGuard\\ProbeSchema::onLoadExtensionSchemaUpdates"
+		"LoadExtensionSchemaUpdates": "CimWikiGuard\\ProbeSchema::onLoadExtensionSchemaUpdates",
+		"ListDefinedTags": "CimWikiGuard\\AiEditTag::onListDefinedTags",
+		"ChangeTagsListActive": "CimWikiGuard\\AiEditTag::onChangeTagsListActive",
+		"RecentChange_save": "CimWikiGuard\\AiEditTag::onRecentChange_save",
+		"PageSaveComplete": "CimWikiGuard\\AiEditTag::onPageSaveComplete",
+		"ChangeTagsAllowedAdd": "CimWikiGuard\\AiEditTag::onChangeTagsAllowedAdd",
+		"ChangeTagCanDelete": "CimWikiGuard\\AiEditTag::onChangeTagCanDelete"
 	},
 	"manifest_version": 2
 }
