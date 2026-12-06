@@ -61,8 +61,12 @@ FENCE: dict[str, frozenset[int]] = {
     "feedback-bot": frozenset({3020}),
     "ai-agent": CONTENT_NAMESPACES | {3016, 3024},
 }
-OVERLAY_FENCE: dict[str, dict[str, frozenset[int]]] = {}
-OVERLAY_NAMESPACES: dict[str, frozenset[int]] = {}
+OVERLAY_FENCE: dict[str, dict[str, frozenset[int]]] = {
+    "p1-bucket": {"sync-bot": frozenset({9592})},
+}
+OVERLAY_NAMESPACES: dict[str, frozenset[int]] = {
+    "p1-bucket": frozenset({9592}),
+}
 
 # D-WB7 deploy mode clears edit, createpage, createtalk, upload, reupload and move for the
 # '*', user, autoconfirmed, trusted, moderator, sysop, ai-agent and feedback-bot groups.
