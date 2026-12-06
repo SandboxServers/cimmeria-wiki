@@ -1,0 +1,75 @@
+{
+  "check": "deploy-failed-post-update",
+  "check_commit": "0f5cf8edb96642020cc8dae2bfbd2eda46b18bc1",
+  "notes": "prototype; does not satisfy gate 6. WB-19b1 scoped Watchtower drill on the throwaway stack, loopback only. human_noticed=yes D3 failed post-update: a tampered image pushed to :live without promote, one pass. post-update FAILED lines for this failure: 2 (finding: one line expected; post-update.sh runs from entrypoint.sh and from the Watchtower label). New deploy.log lines after the tampered start: 4.",
+  "observations": [
+    {
+      "actual": "sha256:441619688b928cefdb459ea43b241fc3d362a93745a547c57e714851fa99794d",
+      "expected": "sha256:441619688b928cefdb459ea43b241fc3d362a93745a547c57e714851fa99794d",
+      "name": "web runs the tampered image (the scenario is real)",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "deploy-mode stays set and carries this run's id",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "deploy.log has at least one post-update FAILED line",
+      "ok": true
+    },
+    {
+      "actual": "2",
+      "expected": "1",
+      "name": "deploy.log has one post-update FAILED line (Issue expectation)",
+      "ok": false
+    },
+    {
+      "actual": "5",
+      "expected": "5",
+      "name": "sync-bot wrote no page (release page revision unchanged)",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "the pre-update dump is kept (added and not rotated out)",
+      "ok": true
+    },
+    {
+      "actual": "refused",
+      "expected": "refused",
+      "name": "a user edit is refused while held",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "reads are served (siteinfo answers)",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T23:02:53Z",
+  "result": "fail",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:572fec7ab76085fa64ef4ebc59d335dbbfa420d142174c8217a0ed8063c76c21",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb19b:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": []
+  },
+  "tier": "p0"
+}

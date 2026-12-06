@@ -1,0 +1,93 @@
+{
+  "check": "deploy-rollback",
+  "check_commit": "0f5cf8edb96642020cc8dae2bfbd2eda46b18bc1",
+  "notes": "prototype; does not satisfy gate 6. WB-19b1 scoped Watchtower drill on the throwaway stack, loopback only. human_noticed=no D4 rollback: promote v1 on the D1 state, one pass, then restore the pre-v2 checkpoint. Restore target 20261206T230102Z.sql.gz (no cimwiki_probe table).",
+  "observations": [
+    {
+      "actual": "1",
+      "expected": "1",
+      "name": "cimwiki_probe is present on the D1 state",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "a complete pre-v2 checkpoint exists to restore",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "promote v1 exits 0",
+      "ok": true
+    },
+    {
+      "actual": "sha256:17cf3c552d99e9ac7f2e59bda85e05e5cd53c89e5a4b0227ada1211e43de6a7b",
+      "expected": "sha256:17cf3c552d99e9ac7f2e59bda85e05e5cd53c89e5a4b0227ada1211e43de6a7b",
+      "name": "web runs v1's digest after the rollback pass",
+      "ok": true
+    },
+    {
+      "actual": "None",
+      "expected": "None",
+      "name": "deploy-mode is absent after the rollback pass",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "health with v2's probe table present: siteinfo answers",
+      "ok": true
+    },
+    {
+      "actual": "1",
+      "expected": "1",
+      "name": "health with v2's probe table present: probe table still there",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "deploy.log has no FAILED line for the rollback",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "stack.ps1 restore of the pre-v2 checkpoint exits 0",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "health after restore: siteinfo answers",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "health after restore: probe table absent (pre-v2 schema)",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T23:02:15Z",
+  "result": "pass",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:572fec7ab76085fa64ef4ebc59d335dbbfa420d142174c8217a0ed8063c76c21",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb19b:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": []
+  },
+  "tier": "p0"
+}

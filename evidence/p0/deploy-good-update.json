@@ -1,0 +1,93 @@
+{
+  "check": "deploy-good-update",
+  "check_commit": "0f5cf8edb96642020cc8dae2bfbd2eda46b18bc1",
+  "notes": "prototype; does not satisfy gate 6. WB-19b1 scoped Watchtower drill on the throwaway stack, loopback only. human_noticed=no D1 good update: promote v2, one Watchtower pass.",
+  "observations": [
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "promote v2 exits 0",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "one Watchtower pass exits 0",
+      "ok": true
+    },
+    {
+      "actual": "sha256:1243d13b13e561ca1e43113229e352b201f83061590dbcccc8cd5db863437398",
+      "expected": "sha256:1243d13b13e561ca1e43113229e352b201f83061590dbcccc8cd5db863437398",
+      "name": "web runs v2's digest",
+      "ok": true
+    },
+    {
+      "actual": "1",
+      "expected": "1",
+      "name": "cimwiki_probe table exists",
+      "ok": true
+    },
+    {
+      "actual": "None",
+      "expected": "None",
+      "name": "deploy-mode is absent after the pass",
+      "ok": true
+    },
+    {
+      "actual": "v2",
+      "expected": "v2",
+      "name": "MediaWiki:Cimwiki-release.json names v2",
+      "ok": true
+    },
+    {
+      "actual": "Success",
+      "expected": "Success",
+      "name": "a user edit succeeds after the update",
+      "ok": true
+    },
+    {
+      "actual": "1",
+      "expected": "1",
+      "name": "one checkpoint is added by the pass",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "keep-3 holds (at most 3 complete checkpoints)",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "web answers siteinfo after the update",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "deploy.log has no FAILED line for a good update",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T23:01:10Z",
+  "result": "pass",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:572fec7ab76085fa64ef4ebc59d335dbbfa420d142174c8217a0ed8063c76c21",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb19b:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": []
+  },
+  "tier": "p0"
+}
