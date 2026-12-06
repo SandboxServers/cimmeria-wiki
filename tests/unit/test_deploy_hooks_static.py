@@ -91,6 +91,21 @@ class PreUpdateTest(unittest.TestCase):
         self.assertRegex(self.text, r'if \[ "\$WROTE_FLAG" = 1 \]; then\s+rm -f "\$FLAGS/deploy-mode"')
         self.assertIn("exit 75", self.text)
 
+    def test_failure_line_carries_step_and_first_400_characters_of_output(self) -> None:
+        self.assertIn("step() {", self.text)
+        self.assertIn("out=$(mktemp /tmp/cimwiki-step.XXXXXX)", self.text)
+        self.assertIn('if "$@" > "$out" 2>&1; then', self.text)
+        self.assertIn("step runJobs as_web php", self.text)
+        # The dump and the gzip steps keep their stderr in one temp file that fail() reads.
+        self.assertIn('ERR=$(mktemp /tmp/cimwiki-step.XXXXXX)', self.text)
+        self.assertIn('-h db -u wiki wiki > "$RAW" 2> "$ERR"', self.text)
+        self.assertIn('fail dump "$ERR"', self.text)
+        self.assertIn('fail gzip-test "$ERR"', self.text)
+        self.assertIn("head -c 400", self.text)
+        self.assertIn("tr -d '\\000-\\010\\013-\\037\\177'", self.text)
+        self.assertIn("reason=$reason", self.text)
+        self.assertNotRegex(self.text, r"\|\s*(mariadb-dump|gzip|as_web|php|sh)\b")
+
 
 class PostUpdateTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -130,8 +145,24 @@ class PostUpdateTest(unittest.TestCase):
         # fail() never clears the flag: the body of fail() has no rm of deploy-mode.
         fail_body = re.search(r"fail\(\) \{([\s\S]*?)\n\}", self.text)
         self.assertIsNotNone(fail_body)
-        self.assertNotIn("rm -f", fail_body.group(1))
+        self.assertNotIn('rm -f "$FLAGS/deploy-mode"', fail_body.group(1))
         self.assertIn("exit 1", fail_body.group(1))
+
+    def test_failure_line_carries_step_and_first_400_characters_of_output(self) -> None:
+        self.assertIn("step() {", self.text)
+        # The step's output goes to a temp file, not a pipe, and fail() reads that file.
+        self.assertIn("out=$(mktemp /tmp/cimwiki-step.XXXXXX)", self.text)
+        self.assertIn('if "$@" > "$out" 2>&1; then', self.text)
+        self.assertIn('fail "$name" "$out"', self.text)
+        self.assertIn("head -c 400", self.text)
+        self.assertIn("tr -d '\\000-\\010\\013-\\037\\177'", self.text)
+        self.assertIn('reason=$(tr', self.text)
+        self.assertIn("reason=$reason", self.text)
+        # The steps that matter run through step() with their name.
+        self.assertIn('step update.php as_web php "$MW/maintenance/update.php" --quick', self.text)
+        self.assertIn('step install-release as_web php "$MW/maintenance/run.php" CimWikiGuard:InstallRelease', self.text)
+        # No pipe anywhere in the hook feeds a step, so a failing command's status is never swallowed.
+        self.assertNotRegex(self.text, r"\|\s*(as_web|php|sh)\b")
 
 
 class DockerfileReleaseTest(unittest.TestCase):

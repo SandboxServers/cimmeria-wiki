@@ -3,7 +3,8 @@
 # Watchtower runs it after the swap, and entrypoint.sh runs it at every container start. The body runs
 # under flock, so the second run waits and then finds nothing new to write.
 # Exit 0: release in place, or read-only is set (nothing written). Non-zero: deploy-mode stays set
-# (edits paused, reads served), and one line is appended to /cimwiki/logs/deploy.log. No rollback here.
+# (edits paused, reads served), and one line is appended to /cimwiki/logs/deploy.log with the failed
+# step and the first 400 characters of that step's own output. No rollback here.
 set -eu
 
 # Serialise the body with flock. The variable stops the re-exec from looping.
@@ -32,12 +33,36 @@ deploy_flag_is_ours() {
 	esac
 }
 
-# fail <step>: deploy-mode is left as it is; one log line; non-zero exit so Watchtower notifies.
+# fail <step> [output-file]: deploy-mode is left as it is; one log line with the step and, when a file
+# is given, the first 400 characters of its text with control characters removed (newlines and tabs
+# become spaces). The file is removed. Non-zero exit so Watchtower notifies.
 fail() {
-	printf '%s post-update FAILED step=%s deploy-mode left set\n' \
-		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$LOGS/deploy.log" 2>/dev/null || true
+	reason=''
+	if [ -n "${2:-}" ] && [ -f "$2" ]; then
+		reason=$(tr '\n\t' '  ' < "$2" | tr -d '\000-\010\013-\037\177' | head -c 400 2>/dev/null) || reason=''
+		rm -f "$2"
+	fi
+	line="$(date -u +%Y-%m-%dT%H:%M:%SZ) post-update FAILED step=$1 deploy-mode left set"
+	if [ -n "$reason" ]; then
+		line="$line reason=$reason"
+	fi
+	printf '%s\n' "$line" >> "$LOGS/deploy.log" 2>/dev/null || true
 	echo "post-update: FAILED at $1; deploy-mode left set (exit 1)" >&2
 	exit 1
+}
+
+# step <name> <command...>: the command's stdout and stderr go to a temp file, not a pipe, so its exit
+# status is the one tested. Success prints the output as before; failure calls fail with the file.
+step() {
+	name=$1
+	shift
+	out=$(mktemp /tmp/cimwiki-step.XXXXXX) || fail "$name"
+	if "$@" > "$out" 2>&1; then
+		cat "$out"
+		rm -f "$out"
+		return 0
+	fi
+	fail "$name" "$out"
 }
 
 # http_ok <url>: true only for an HTTP 200.
@@ -66,14 +91,10 @@ until curl -fsS -o /dev/null --max-time 5 http://localhost/api.php 2>/dev/null; 
 done
 
 # (2) Schema update. Idempotent, so it always runs.
-if ! as_web php "$MW/maintenance/update.php" --quick; then
-	fail update.php
-fi
+step update.php as_web php "$MW/maintenance/update.php" --quick
 
 # (3) Release install. InstallRelease checks both baked files against the env hashes before any write.
-if ! as_web php "$MW/maintenance/run.php" CimWikiGuard:InstallRelease; then
-	fail install-release
-fi
+step install-release as_web php "$MW/maintenance/run.php" CimWikiGuard:InstallRelease
 
 # (4) Health: main page, one API call, and one image from the files service when the colo sets it.
 http_ok 'http://localhost/index.php?title=Main_Page' || fail health-main-page

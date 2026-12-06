@@ -29,15 +29,39 @@ deploy_flag_is_ours() {
 	esac
 }
 
-# fail <step>: undo the flag this run wrote, log one line, skip the update (exit 75).
+# fail <step> [output-file]: undo the flag this run wrote, log one line, skip the update (exit 75). When a
+# file is given, the line also carries the first 400 characters of its text with control characters
+# removed (newlines and tabs become spaces). The file is removed.
 fail() {
+	reason=''
+	if [ -n "${2:-}" ] && [ -f "$2" ]; then
+		reason=$(tr '\n\t' '  ' < "$2" | tr -d '\000-\010\013-\037\177' | head -c 400 2>/dev/null) || reason=''
+		rm -f "$2"
+	fi
 	if [ "$WROTE_FLAG" = 1 ]; then
 		rm -f "$FLAGS/deploy-mode"
 	fi
-	printf '%s pre-update FAILED step=%s update skipped, deploy-mode removed\n' \
-		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$LOGS/deploy.log" 2>/dev/null || true
+	line="$(date -u +%Y-%m-%dT%H:%M:%SZ) pre-update FAILED step=$1 update skipped, deploy-mode removed"
+	if [ -n "$reason" ]; then
+		line="$line reason=$reason"
+	fi
+	printf '%s\n' "$line" >> "$LOGS/deploy.log" 2>/dev/null || true
 	echo "pre-update: failed at $1; update skipped (exit 75)" >&2
 	exit 75
+}
+
+# step <name> <command...>: stdout and stderr go to a temp file, not a pipe, so the command's own exit
+# status is the one tested. Success prints the output as before; failure calls fail with the file.
+step() {
+	name=$1
+	shift
+	out=$(mktemp /tmp/cimwiki-step.XXXXXX) || fail "$name"
+	if "$@" > "$out" 2>&1; then
+		cat "$out"
+		rm -f "$out"
+		return 0
+	fi
+	fail "$name" "$out"
 }
 
 # (1) read-only: skip the whole update, including the dump (owner ruling).
@@ -61,32 +85,33 @@ if [ ! -e "$FLAGS/deploy-mode" ]; then
 fi
 
 # (3) Queued jobs run before the dump, so the checkpoint matches what the old release left behind.
-if ! as_web php "$MW/maintenance/runJobs.php"; then
-	fail runJobs
-fi
+step runJobs as_web php "$MW/maintenance/runJobs.php"
 
 # (4) Checkpoint: dump to a temporary file, gzip, test, then rename. Only a good file gets the final name.
+# Each command's stderr goes to one temp file that fail reads; the exit status of each command is tested.
 RAW="/tmp/cimwiki-dump-$TS.sql"
 PART="$CKPT/$TS.sql.gz.partial"
 FINAL="$CKPT/$TS.sql.gz"
+ERR=$(mktemp /tmp/cimwiki-step.XXXXXX) || fail dump
 if ! MYSQL_PWD="${CIMWIKI_DB_PASSWORD:-}" mariadb-dump --single-transaction --quick --no-tablespaces \
-	-h db -u wiki wiki > "$RAW"; then
+	-h db -u wiki wiki > "$RAW" 2> "$ERR"; then
 	rm -f "$RAW" "$PART"
-	fail dump
+	fail dump "$ERR"
 fi
-if ! gzip -c "$RAW" > "$PART"; then
+if ! gzip -c "$RAW" > "$PART" 2> "$ERR"; then
 	rm -f "$RAW" "$PART"
-	fail gzip
+	fail gzip "$ERR"
 fi
 rm -f "$RAW"
-if ! gzip -t "$PART"; then
+if ! gzip -t "$PART" 2> "$ERR"; then
 	rm -f "$PART"
-	fail gzip-test
+	fail gzip-test "$ERR"
 fi
-if ! mv -f "$PART" "$FINAL"; then
+if ! mv -f "$PART" "$FINAL" 2> "$ERR"; then
 	rm -f "$PART"
-	fail rename
+	fail rename "$ERR"
 fi
+rm -f "$ERR"
 echo "pre-update: checkpoint $FINAL written"
 
 # Prune only after the new checkpoint is in place: keep the newest $KEEP by name, drop stale partials.
