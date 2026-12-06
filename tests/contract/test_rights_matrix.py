@@ -26,7 +26,7 @@ from wikilib.stack import set_flag, stack_meta
 NS_PREFIX = {
     0: "", 3000: "Lore", 3004: "Transcript", 3006: "Data", 3014: "Update", 3016: "Agent",
     3018: "Calculator", 3020: "Feedback", 3022: "Record", 3024: "Review", 10: "Template",
-    828: "Module", 8: "MediaWiki",
+    828: "Module", 8: "MediaWiki", 9592: "Bucket",
 }
 # Role that creates the seed page for a namespace (C3 holders); sysop otherwise.
 SEEDERS = {3022: "import-bot", 3016: "publisher", 3024: "publisher", 8: "sync-bot",
@@ -36,7 +36,9 @@ SUMMARY = "WB-12 rights matrix"
 
 def _text(ns: int, tag: str) -> str:
     """Page text valid for the namespace content model (JSON in 3024, Lua in 828)."""
-    if ns == 3024:
+    if ns == 9592:  # Bucket schema: each top-level key is a field with type, index and repeated
+        return '{"wb12_' + tag[:24] + '": {"type": "TEXT", "index": false, "repeated": false}}'
+    if ns == 3024:  # Review (3024) uses the json content model
         return '{"wb12": "' + tag + '"}'
     if ns == 828:
         return 'return {"' + tag + '"}'
@@ -63,9 +65,15 @@ class RightsMatrixTests(ContractTest):
         """The overlays that set the expected policy; p0-fence-off is left out (fence on)."""
         return tuple(name for name in overlays if name != FENCE_OFF_OVERLAY)
 
+    def _fresh(self, ns: int) -> str:
+        """A new page title in ns. Bucket (9592) names allow only letters, digits and single underscores."""
+        if ns == 9592:
+            return f"{NS_PREFIX[ns]}:Fence_{uuid.uuid4().hex[:8]}"
+        return self.unique_title(NS_PREFIX[ns], "Fence")
+
     def _seed(self, ns: int) -> str:
         """Create a page in ns as its seeder. Call only with flags clear."""
-        title = self.unique_title(NS_PREFIX[ns], "Fence")
+        title = self._fresh(ns)
         self.api(SEEDERS.get(ns, "sysop")).edit(title, _text(ns, uuid.uuid4().hex), SUMMARY,
                                                createonly=True)
         return title
@@ -90,7 +98,7 @@ class RightsMatrixTests(ContractTest):
             target = str(src)
             before = self._revid(target)
         else:
-            target = self.unique_title(NS_PREFIX[ns], "Fence")
+            target = self._fresh(ns)
             if op == "move":
                 before = self._revid(str(src))
         code = ""

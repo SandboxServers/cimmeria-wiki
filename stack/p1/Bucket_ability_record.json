@@ -1,0 +1,22 @@
+{
+	"id": {
+		"type": "INTEGER",
+		"index": true,
+		"repeated": false
+	},
+	"name": {
+		"type": "TEXT",
+		"index": false,
+		"repeated": false
+	},
+	"tier": {
+		"type": "INTEGER",
+		"index": false,
+		"repeated": false
+	},
+	"cooldown": {
+		"type": "DOUBLE",
+		"index": false,
+		"repeated": false
+	}
+}

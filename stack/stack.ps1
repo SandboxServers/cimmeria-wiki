@@ -14,6 +14,7 @@ $StackDir = Split-Path -Parent $PSCommandPath
 $WorktreeDir = Split-Path -Parent $StackDir
 $LockPath = Join-Path $StackDir 'versions.lock.json'
 $ComposePath = Join-Path $StackDir 'compose.yaml'
+$BucketOverridePath = Join-Path $StackDir 'compose.bucket.yaml'
 $StateDir = Join-Path $StackDir 'state'
 $EnvPath = Join-Path $StateDir '.env'
 $StackJsonPath = Join-Path $StateDir 'stack.json'
@@ -34,6 +35,9 @@ $Roles = @(
     [pscustomobject]@{ Role = 'feedback-bot'; Username = 'P0 Feedback bot'; Groups = 'feedback-bot' }
 )
 $BotGrants = 'basic,highvolume,editpage,editprotected,createeditmovepage,uploadfile,uploadeditmovefile,patrol,rollback,editinterface,editsiteconfig,cimwiki-records,cimwiki-review,cimwiki-agentpages,cimwiki-sync,cimwiki-generated'
+# p1-bucket test fixture only (WB-16). A privileged maintenance account that does not exist in production.
+# Its group and rights are defined in stack/overlays/p1-bucket.php. Added by accounts only while p1-bucket is active.
+$P1MaintRole = [pscustomobject]@{ Role = 'p1-maint'; Username = 'P1 Maintenance'; Groups = 'p1-maint'; Grants = 'basic,createeditmovepage,delete,cimwiki-records' }
 
 function Get-Lock {
     return Get-Content -LiteralPath $LockPath -Raw | ConvertFrom-Json
@@ -67,10 +71,22 @@ function Write-EnvFile([hashtable]$Map) {
     [IO.File]::WriteAllText($EnvPath, (($lines -join "`n") + "`n"))
 }
 
+# True when the p1-bucket overlay is active. up copies the overlays into state/overlays-active first.
+function Test-BucketOverlay {
+    return (Test-Path -LiteralPath (Join-Path $StateDir 'overlays-active\p1-bucket.php') -PathType Leaf)
+}
+
+# Compose project flags. compose.bucket.yaml joins only while p1-bucket is active; the base stack is unchanged.
+function Get-ComposeFlags {
+    $flags = @('-p', $Project, '--project-directory', $StackDir, '-f', $ComposePath)
+    if (Test-BucketOverlay) { $flags += @('-f', $BucketOverridePath) }
+    return $flags
+}
+
 # Runs docker compose for this project and returns its output lines. Throws on a non-zero exit.
 function Invoke-ComposeRaw {
     param([Parameter(Mandatory = $true)][string[]]$Rest)
-    $out = @(& docker compose -p $Project --project-directory $StackDir -f $ComposePath --env-file $EnvPath @Rest 2>&1 | ForEach-Object { "$_" })
+    $out = @(& docker compose @(Get-ComposeFlags) --env-file $EnvPath @Rest 2>&1 | ForEach-Object { "$_" })
     if ($LASTEXITCODE -ne 0) {
         $out | Select-Object -Last 20 | Out-Host
         throw "docker compose $($Rest[0]) failed (exit $LASTEXITCODE)"
@@ -80,7 +96,7 @@ function Invoke-ComposeRaw {
 
 # Runs a command in the web container as www-data and returns the exit code and output.
 function Invoke-WebExec([string[]]$Command) {
-    $out = @(& docker compose -p $Project --project-directory $StackDir -f $ComposePath --env-file $EnvPath exec -T --user www-data web @Command 2>&1 | ForEach-Object { "$_" })
+    $out = @(& docker compose @(Get-ComposeFlags) --env-file $EnvPath exec -T --user www-data web @Command 2>&1 | ForEach-Object { "$_" })
     return [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out }
 }
 
@@ -99,7 +115,7 @@ function Get-SiteInfo([string]$WikiUrl) {
 # True when the wiki database already has MediaWiki tables (an earlier up installed them).
 # Reads the db container with its own environment, so no secret is written to the command line.
 function Test-WikiInstalled {
-    $out = @(& docker compose -p $Project --project-directory $StackDir -f $ComposePath --env-file $EnvPath exec -T db sh -c 'mariadb -N -B -u wiki -p"$MARIADB_PASSWORD" wiki -e "SHOW TABLES"' 2>&1 | ForEach-Object { "$_" })
+    $out = @(& docker compose @(Get-ComposeFlags) --env-file $EnvPath exec -T db sh -c 'mariadb -N -B -u wiki -p"$MARIADB_PASSWORD" wiki -e "SHOW TABLES"' 2>&1 | ForEach-Object { "$_" })
     if ($LASTEXITCODE -ne 0) { return $false }
     return (@($out | ForEach-Object { $_.Trim() }) -contains 'page')
 }
@@ -169,6 +185,12 @@ function Invoke-Up {
         if (-not $map[$k]) { $map[$k] = New-HexSecret 24 }
     }
     if (-not $map['CIMWIKI_SECRET_KEY']) { $map['CIMWIKI_SECRET_KEY'] = New-HexSecret 32 }
+    # Bucket's own DB account password (WB-16 stack fix). Written only while p1-bucket is active.
+    if (Test-BucketOverlay) {
+        if (-not $map['CIMWIKI_BUCKET_DB_PASSWORD']) { $map['CIMWIKI_BUCKET_DB_PASSWORD'] = New-HexSecret 24 }
+    } else {
+        $map.Remove('CIMWIKI_BUCKET_DB_PASSWORD')
+    }
     if (-not $map['WIKI_PORT']) { $map['WIKI_PORT'] = [string](Get-FreePort) }
     if (-not $map['FILES_PORT'] -or $map['FILES_PORT'] -eq $map['WIKI_PORT']) {
         $files = [string](Get-FreePort)
@@ -207,6 +229,12 @@ function Invoke-Up {
     [IO.File]::WriteAllText((Join-Path $LogDir 'update.log'), (($update.Out) -join "`n"))
     if ($update.Code -ne 0) { throw "update.php --quick failed (exit $($update.Code)); see $(Join-Path $LogDir 'update.log')" }
 
+    # Bucket's DB account needs the bucket_* tables that update.php just created. Idempotent; no secret on the command line.
+    if (Test-BucketOverlay) {
+        Invoke-ComposeRaw @('exec', '-T', 'db', 'sh', '/cimwiki/bucket-account.sh') | Out-Null
+        Write-Output 'bucket-account status=ok user=bucket'
+    }
+
     Wait-Until -TimeoutSeconds 180 -What 'siteinfo' -Check { $null -ne (Get-SiteInfo $server) }
     $general = Get-SiteInfo $server
 
@@ -240,7 +268,9 @@ function Invoke-Accounts {
     if (-not (Get-SiteInfo $map['CIMWIKI_SERVER'])) { throw 'wiki is not answering; run stack.ps1 status' }
 
     $accounts = [ordered]@{}
-    foreach ($r in $Roles) {
+    $roles = @($Roles)
+    if (Test-BucketOverlay) { $roles += $P1MaintRole }
+    foreach ($r in $roles) {
         $accountPw = New-HexSecret 24
         $create = @('php', 'maintenance/createAndPromote.php', '--force')
         if ($r.Groups) { $create += @('--custom-groups', $r.Groups) }
@@ -249,7 +279,8 @@ function Invoke-Accounts {
         if ($made.Code -ne 0) { throw "createAndPromote failed for role $($r.Role) (exit $($made.Code))" }
 
         $botPw = New-HexSecret 24
-        $bot = Invoke-WebExec @('php', 'maintenance/createBotPassword.php', '--appid', 'p0', '--grants', $BotGrants, $r.Username, $botPw)
+        $grants = if ($r.Grants) { $r.Grants } else { $BotGrants }
+        $bot = Invoke-WebExec @('php', 'maintenance/createBotPassword.php', '--appid', 'p0', '--grants', $grants, $r.Username, $botPw)
         if ($bot.Code -ne 0) { throw "createBotPassword failed for role $($r.Role) (exit $($bot.Code))" }
         $accounts[$r.Role] = [ordered]@{
             username = $r.Username
