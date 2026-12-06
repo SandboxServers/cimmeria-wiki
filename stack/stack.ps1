@@ -34,7 +34,7 @@ $Roles = @(
     [pscustomobject]@{ Role = 'publisher'; Username = 'P0 Publisher'; Groups = 'ai-agent' },
     [pscustomobject]@{ Role = 'feedback-bot'; Username = 'P0 Feedback bot'; Groups = 'feedback-bot' }
 )
-$BotGrants = 'basic,highvolume,editpage,editprotected,createeditmovepage,uploadfile,uploadeditmovefile,patrol,rollback,editinterface,editsiteconfig,cimwiki-records,cimwiki-review,cimwiki-agentpages,cimwiki-sync'
+$BotGrants = 'basic,highvolume,editpage,editprotected,createeditmovepage,uploadfile,uploadeditmovefile,patrol,rollback,editinterface,editsiteconfig,cimwiki-records,cimwiki-review,cimwiki-agentpages,cimwiki-sync,cimwiki-generated'
 
 function Get-Lock {
     return Get-Content -LiteralPath $LockPath -Raw | ConvertFrom-Json
