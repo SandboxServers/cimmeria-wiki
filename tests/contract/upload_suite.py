@@ -321,8 +321,10 @@ class UploadSuite:
 
     def test_u6_positive_control_trusted_upload_is_live(self) -> None:
         name = f"P0-upload-a-u6-{uuid.uuid4().hex[:8]}.png"
+        # Random colour per run, as U3/U7: a leftover live U6 file with the same bytes would collide.
+        rgb = tuple(uuid.uuid4().bytes[:3])
         with self.observed("U6", "trusted upload live; full-size 200 from files_url") as box:
-            self.upload_as("trusted", name, (0, 200, 0))
+            self.upload_as("trusted", name, rgb)
             info = self.imageinfo(name)
             status, body = self.live_fetch(name)
             box["actual"] = f"imageinfo={'present' if info else 'absent'}, status={status}"
