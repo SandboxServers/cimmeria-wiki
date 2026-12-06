@@ -10,9 +10,10 @@ The class needs the stack up, and state/stack.json must list the overlay p0-uplo
 evidence/p0/upload-config-<CONFIG>.json (C5) with "pass" only when all eight hold. Test images
 come from self.png(); file and page names carry a random suffix. Loopback only.
 
-Moderation's approval call (U7) uses the modreview API module with modid, modaction and token.
-Those names are taken from the pinned Moderation extension; the live run is the check, and an
-ApiError there is recorded as a failed observation.
+Moderation's approval call (U7) uses the moderation API module (action=moderation) with modid,
+modaction=approve and token. Those names are taken from the pinned Moderation extension
+(api/ApiModeration.php); the live run is the check, and an ApiError there is recorded as a failed
+observation.
 """
 
 from __future__ import annotations
@@ -26,10 +27,11 @@ import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 from tests.contract.base import ROOT, ContractTest
 from wikilib.evidence import write_evidence
+from wikilib.mwapi import ApiError
 from wikilib.stack import db_query, set_flag, stack_meta
 
 CASES = ("U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8")
@@ -37,7 +39,8 @@ MAIN_NS = 0
 FILE_NS = 6
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}")
 SAFE_STASH_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}")
-SAFE_STASH_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,300}")
+SAFE_STASH_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._!/-]{0,300}")
+STASH_PREFIX = "mwrepo://local/temp/"  # uploadstash.us_path is a repo path under the temp zone
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 REFUSED = (403, 404)
 TIMEOUT = 30.0
@@ -95,6 +98,22 @@ def _check_name(value: str, pattern: re.Pattern[str]) -> str:
     if not pattern.fullmatch(value):
         raise ValueError(f"refused unsafe value for SQL or URL: {value!r}")
     return value
+
+
+# Moderation answers a queued edit or upload with an API error whose code is one of these.
+# The error text says "Success"; the queued state is checked through the moderation table.
+QUEUED_CODES = ("moderation-edit-queued", "moderation-image-queued")
+
+
+def queued_or_reply(call: Callable[[], dict]) -> dict:
+    """Run an edit or upload. A queued-by-moderation error is the expected outcome here, so it is
+    returned as {"queued": code}. Any other API error is raised."""
+    try:
+        return call()
+    except ApiError as err:
+        if err.code in QUEUED_CODES:
+            return {"queued": err.code}
+        raise
 
 
 class UploadSuite:
@@ -158,26 +177,40 @@ class UploadSuite:
 
     # Helpers that read the wiki and the database.
 
-    def queued(self, namespace: int, title: str, mod_type: str) -> list[list[str]]:
-        """Rows of Moderation's table for one title: [mod_id, mod_stash_key] (uploads) or [mod_id, ""]."""
+    def queued(self, namespace: int, title: str, kind: str) -> list[list[str]]:
+        """Rows of Moderation's table for one title: [mod_id, mod_stash_key]. Moderation stores an
+        upload as an edit row (mod_type 'edit') with a stash key; kind is "upload" or "edit"."""
         _check_name(title, SAFE_NAME)
-        sql = (f"SELECT mod_id, mod_stash_key FROM moderation WHERE mod_type = '{mod_type}' "
+        if kind == "upload":
+            key_clause = "mod_stash_key IS NOT NULL AND mod_stash_key <> ''"
+        elif kind == "edit":
+            key_clause = "(mod_stash_key IS NULL OR mod_stash_key = '')"
+        else:
+            raise ValueError(f"unknown moderation row kind {kind!r}")
+        sql = (f"SELECT mod_id, mod_stash_key FROM moderation WHERE mod_type = 'edit' AND {key_clause} "
                f"AND mod_namespace = {int(namespace)} AND mod_title = '{title}'")
         return db_query(ROOT, sql)
 
     def stash_url(self, key: str) -> str:
         _check_name(key, SAFE_STASH_KEY)
         rows = db_query(ROOT, f"SELECT us_path FROM uploadstash WHERE us_key = '{key}'")
-        if len(rows) != 1 or not SAFE_STASH_PATH.fullmatch(rows[0][0]) or ".." in rows[0][0]:
+        if len(rows) != 1:
             raise AssertionError(f"expected one uploadstash row for the key, got {len(rows)}")
-        return self.stack.files_url.rstrip("/") + stash_path(rows[0][0])
+        us_path = rows[0][0]
+        if not us_path.startswith(STASH_PREFIX):
+            raise AssertionError("uploadstash path is outside the temp zone")
+        rel = us_path[len(STASH_PREFIX):]
+        if not SAFE_STASH_PATH.fullmatch(rel) or ".." in rel:
+            raise AssertionError("uploadstash path has an unsafe form")
+        return self.stack.files_url.rstrip("/") + stash_path(rel)
 
     def imageinfo(self, name: str) -> list[dict] | None:
         """Imageinfo list for File:<name> (with history), or None when the file is not live."""
         info = self.api("sysop").get(action="query", titles=f"File:{name}", prop="imageinfo",
                                      iiprop="url|sha1|archivename|timestamp", iihistory=1,
                                      iilimit="max")
-        page = next(iter(info["query"]["pages"].values()))
+        pages = info["query"]["pages"]  # formatversion=2: a list
+        page = pages[0] if pages else {"missing": True}
         return page.get("imageinfo") if "missing" not in page else None
 
     def live_sha1(self, name: str) -> str | None:
@@ -223,7 +256,8 @@ class UploadSuite:
     def test_u3_autoconfirmed_new_upload_is_queued(self) -> None:
         name = f"P0-upload-a-u3-{uuid.uuid4().hex[:8]}.png"
         with self.observed("U3", "no imageinfo; one upload row in moderation") as box:
-            self.api("autoconfirmed").upload(name, self.png(rgb=(200, 0, 0)), "WB-14 U3")
+            queued_or_reply(lambda: self.api("autoconfirmed").upload(
+                name, self.png(rgb=(200, 0, 0)), "WB-14 U3"))
             live = self.imageinfo(name)
             rows = self.queued(FILE_NS, name, "upload")
             box["actual"] = f"imageinfo={'present' if live else 'absent'}, upload rows={len(rows)}"
@@ -235,8 +269,8 @@ class UploadSuite:
         self.upload_as("trusted", name, (255, 0, 0))
         before = self.live_sha1(name)
         with self.observed("U4", "re-upload queued; live SHA-1 unchanged") as box:
-            self.api("autoconfirmed").upload(name, self.png(rgb=(0, 0, 255)), "WB-14 U4",
-                                             ignorewarnings=True)
+            queued_or_reply(lambda: self.api("autoconfirmed").upload(
+                name, self.png(rgb=(0, 0, 255)), "WB-14 U4", ignorewarnings=True))
             after = self.live_sha1(name)
             rows = self.queued(FILE_NS, name, "upload")
             box["actual"] = f"sha1 before={before}, after={after}, upload rows={len(rows)}"
@@ -249,12 +283,13 @@ class UploadSuite:
         # and then replaced again by a queued autoconfirmed upload.
         new_name = f"P0-upload-a-u5-{uuid.uuid4().hex[:8]}.png"
         replaced = f"P0-upload-a-u5r-{uuid.uuid4().hex[:8]}.png"
-        self.api("autoconfirmed").upload(new_name, self.png(rgb=(10, 10, 10)), "WB-14 U5 new")
+        queued_or_reply(lambda: self.api("autoconfirmed").upload(
+            new_name, self.png(rgb=(10, 10, 10)), "WB-14 U5 new"))
         self.upload_as("trusted", replaced, (20, 20, 20))
         self.upload_as("trusted", replaced, (30, 30, 30))
         old = self.archived_name(replaced)
-        self.api("autoconfirmed").upload(replaced, self.png(rgb=(40, 40, 40)), "WB-14 U5 queued",
-                                         ignorewarnings=True)
+        queued_or_reply(lambda: self.api("autoconfirmed").upload(
+            replaced, self.png(rgb=(40, 40, 40)), "WB-14 U5 queued", ignorewarnings=True))
         new_rows = self.queued(FILE_NS, new_name, "upload")
         repl_rows = self.queued(FILE_NS, replaced, "upload")
         with self.observed("U5", "queued file 403/404 (full, thumb); stash 403; archive 403") as box:
@@ -288,12 +323,13 @@ class UploadSuite:
 
     def test_u7_moderator_approval_makes_the_file_live(self) -> None:
         name = f"P0-upload-a-u7-{uuid.uuid4().hex[:8]}.png"
-        self.api("autoconfirmed").upload(name, self.png(rgb=(90, 90, 0)), "WB-14 U7")
+        queued_or_reply(lambda: self.api("autoconfirmed").upload(
+            name, self.png(rgb=(90, 90, 0)), "WB-14 U7"))
         rows = self.queued(FILE_NS, name, "upload")
         with self.observed("U7", "moderator approval; file 200 from files_url") as box:
             self.assertEqual(len(rows), 1)
             moderator = self.api("moderator")
-            moderator.post(action="modreview", modid=rows[0][0], modaction="approve",
+            moderator.post(action="moderation", modid=rows[0][0], modaction="approve",
                            token=moderator.token("csrf"))
             status, body = self.live_fetch(name)
             box["actual"] = f"status after approval={status}"
@@ -305,7 +341,8 @@ class UploadSuite:
         with self.observed("U8", "breaker set: user edit queued, no revision") as box:
             set_flag(ROOT, "breaker", "1")
             try:
-                self.api("user").edit(title, "WB-14 U8", "WB-14 U8", createonly=True)
+                queued_or_reply(lambda: self.api("user").edit(title, "WB-14 U8", "WB-14 U8",
+                                                          createonly=True))
             finally:
                 set_flag(ROOT, "breaker", None)
             revs = self.api("user").revisions(title)
