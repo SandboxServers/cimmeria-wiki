@@ -73,6 +73,61 @@ class WorkflowPolicy(unittest.TestCase):
                             "on:\n  workflow_dispatch:\n  push:\n")
         self.assertEqual(len(found), 1, found)
 
+    # WB-17 job-level rules. Reverting a rule makes its test fail: the mutated file then
+    # yields no problem (or the wrong one), so the exact-list assertion fails.
+
+    def test_id_token_in_promote_is_rejected(self):
+        # Rule: id-token: write only in job manifest. promote also holds packages: write,
+        # so the packages/id-token combination rule reports a second problem.
+        found = self.mutate("release.yml",
+                            "    needs: publish\n    permissions:\n      contents: read\n      packages: write\n",
+                            "    needs: publish\n    permissions:\n      contents: read\n"
+                            "      packages: write\n      id-token: write\n")
+        self.assertEqual(found, [
+            "release.yml: job promote holds id-token: write, only job manifest may",
+            "release.yml: job promote combines packages: write with id-token: write"])
+
+    def test_verify_blob_without_identity_is_rejected(self):
+        # Rule: every cosign verify-blob in release.yml carries the pinned identity.
+        found = self.mutate("release.yml",
+                            '--certificate-identity "https://github.com/SandboxServers/cimmeria-wiki/'
+                            '.github/workflows/release.yml@refs/heads/main" \\\n'
+                            "            --certificate-oidc-issuer https://token.actions.githubusercontent.com \\\n"
+                            "            manifest.json\n      - name: Read image digest",
+                            "--certificate-oidc-issuer https://token.actions.githubusercontent.com \\\n"
+                            "            manifest.json\n      - name: Read image digest")
+        self.assertEqual(found, [
+            "release.yml: cosign verify-blob has no --certificate-identity pinned to "
+            "SandboxServers/cimmeria-wiki on refs/heads/main"])
+
+    def test_verify_blob_on_another_branch_is_rejected(self):
+        # Rule: the identity must end in @refs/heads/main, not any other ref.
+        found = self.mutate("release.yml",
+                            "release.yml@refs/heads/main\" \\\n"
+                            "            --certificate-oidc-issuer https://token.actions.githubusercontent.com \\\n"
+                            "            manifest.json\n      - name: Read image digest",
+                            "release.yml@refs/heads/feature\" \\\n"
+                            "            --certificate-oidc-issuer https://token.actions.githubusercontent.com \\\n"
+                            "            manifest.json\n      - name: Read image digest")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("--certificate-identity pinned", found[0])
+
+    def test_packages_write_in_release_manifest_is_rejected(self):
+        # Rule: packages: write only in image.yml (any job) and in release.yml job promote.
+        found = self.mutate("release.yml", "      contents: read\n      packages: read\n      id-token: write",
+                            "      contents: read\n      packages: write\n      id-token: write")
+        self.assertEqual(found, [
+            "release.yml: packages: write is only allowed in job promote",
+            "release.yml: job manifest combines packages: write with id-token: write"])
+
+    def test_packages_write_with_contents_write_in_promote_is_rejected(self):
+        # Rule: packages: write never combines with contents: write in one job.
+        found = self.mutate("release.yml",
+                            "    needs: publish\n    permissions:\n      contents: read\n      packages: write\n",
+                            "    needs: publish\n    permissions:\n      contents: write\n      packages: write\n")
+        self.assertEqual(found, [
+            "release.yml: job promote combines packages: write with contents: write"])
+
 
 if __name__ == "__main__":
     unittest.main()
