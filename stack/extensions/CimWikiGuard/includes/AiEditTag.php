@@ -70,7 +70,8 @@ final class AiEditTag {
 		}
 		$revId = (int)$revisionRecord->getId();
 		if ( $revId > 0 ) {
-			\ChangeTags::addTags( [ self::TAG ], null, $revId, null );
+			MediaWikiServices::getInstance()->getChangeTagsStore()
+				->addTags( [ self::TAG ], null, $revId, null );
 		}
 		return true;
 	}
@@ -94,11 +95,11 @@ final class AiEditTag {
 	 * wiki by hand.
 	 *
 	 * @param string $tag The tag asked about
-	 * @param bool $tagUsed Whether any revision or log entry uses the tag
+	 * @param mixed $user The acting user (core passes a User object)
 	 * @param mixed &$status The status returned to the caller
 	 * @return bool false refuses the deletion for the cimwiki-ai tag; true leaves other tags to core
 	 */
-	public static function onChangeTagCanDelete( $tag, $tagUsed, &$status ): bool {
+	public static function onChangeTagCanDelete( $tag, $user, &$status ): bool {
 		if ( $tag !== self::TAG ) {
 			return true;
 		}
