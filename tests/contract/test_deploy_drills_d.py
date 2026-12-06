@@ -13,8 +13,10 @@ Each case ends with docker compose up -d web, as an operator would after a hard 
 - (a) Pre-update hold. db is paused before the pass starts, so pre-update blocks in runJobs inside the OLD web
   container, after it has written deploy-run and deploy-mode. When the flag and deploy-run show that hold,
   docker kill stops the old web. The state left behind is recorded (flag, deploy-run, the killed container's
-  digest, checkpoint and temp files). Then db is unpaused and docker compose up -d web restarts the web. The
-  restart runs post-update in the old image: the web stays on v1, and the flag is cleared once health passes.
+  docker facts, digest, checkpoint and temp files). Then db is unpaused (and waited for healthy) and docker
+  compose up -d web restarts the web. compose starts the image :live names, which is v2 after the promote, and
+  the digest check records which image answered. The flag is cleared once health passes. The killed container is recorded
+  with its restart policy and restart count, because the first run showed it still running after the kill.
 - (b) Post-update hold. db is paused once the new checkpoint exists (pre-update has finished), so the swapped
   NEW web blocks in post-update's update.php. When the new web runs v2's digest and the post-update lock is held,
   docker kill stops the new web. Then db is unpaused and docker compose up -d web restarts it. deploy-mode must
@@ -95,6 +97,7 @@ class DeployDrillsDTest(ContractTest):
         sup.reset_flags("read-only", "deploy-mode")
         sup.wait_for_post_update_lock(project)
         v1 = sup.version_image_id("v1")
+        v2_digest = sup.version_image_id("v2")
         log_before = sup.deploy_log()
         self._check("a: promote v2 exits 0", 0, sup.promote("v2").returncode)
         old = sup.web_container_id(project)
@@ -108,9 +111,12 @@ class DeployDrillsDTest(ContractTest):
             raise RuntimeError("pre-update hold was not reached within 600 s")
         run_id = sup.flag_run_id(sup.read_flag("deploy-mode"))
         sup.docker_kill(old)
-        rc, _ = sup.pass_finish(proc, timeout=600)
+        facts_at_kill = sup.container_facts(old)
+        rc, out = sup.pass_finish(proc, timeout=600)
         flag_after = sup.read_flag("deploy-mode")
         lines = sup.new_log_lines(log_before)
+        facts_after = sup.container_facts(old)
+        named = sup.pass_lines_naming(out, old)
         self._check("a: the killed old web is no longer running", True, sup.container_state(old) != "running")
         self._check("a: deploy-mode is left set by the kill with the same run id", True,
                     run_id is not None and sup.flag_run_id(flag_after) == run_id)
@@ -119,7 +125,8 @@ class DeployDrillsDTest(ContractTest):
         noticed = sup.visible_to_human(flag_after, lines)
         state = (f"a: pass exit code {rc}; run={run_id}; deploy-run={sup.deploy_run_id()}; "
                  f"deploy-mode after kill={flag_after!r}; partial checkpoints={partial}; "
-                 f"killed container={sup.container_state(old)} digest={sup.image_of(old)}. "
+                 f"killed container at kill={facts_at_kill}; after pass={facts_after}; "
+                 f"digest={sup.image_of(old)}; pass lines naming it={named}. "
                  "Human steps (runbook line for a hard-killed pre-update hold): check deploy-mode and deploy-run; "
                  "when no post-update lock is held, run docker compose up -d web; clear deploy-mode by hand only "
                  "after health passes; remove a *.partial checkpoint only after confirming no pre-update is running.")
@@ -130,7 +137,9 @@ class DeployDrillsDTest(ContractTest):
         self._check("a: deploy-mode is cleared once health passes", None, sup.read_flag("deploy-mode"))
         self._check("a: deploy.log has the restart line for this run id", True,
                     sup.restart_line_logged(log_before, run_id))
-        self._check("a: web runs v1's digest after recovery (the update was held, not applied)", v1,
+        # compose up -d web starts the image that the :live tag names now, which is v2 after promote("v2").
+        # The spec records this state (WB-19b D6(a)); the expectation is what compose does, not a held update.
+        self._check("a: web runs the image :live names after recovery (v2 after promote)", v2_digest,
                     sup.web_digest(project))
         tmp = sup.web_tmp_names(project)
         return {"noticed": noticed, "notes": state + f" After restart: /tmp cimwiki files={tmp}."}

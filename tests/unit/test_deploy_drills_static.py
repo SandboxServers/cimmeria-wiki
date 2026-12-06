@@ -387,6 +387,39 @@ class DeployDrillsDStaticTest(unittest.TestCase):
         finally:
             sup.deploy_log = original
 
+    def test_db_unpause_waits_for_healthy_after_unpause(self) -> None:
+        import subprocess
+
+        saved = (sup.container_state, sup.health_status, sup._run, sup.time.sleep)
+        ran: list[list[str]] = []
+        healths = iter(["starting", "unhealthy", "healthy"])
+        try:
+            sup.container_state = lambda cid: "paused"
+            sup.health_status = lambda cid: next(healths)
+            sup._run = lambda cmd, timeout=None: (ran.append(cmd), subprocess.CompletedProcess(cmd, 0, "", ""))[1]
+            sup.time.sleep = lambda seconds: None
+            sup.db_unpause("abc")
+        finally:
+            sup.container_state, sup.health_status, sup._run, sup.time.sleep = saved
+        self.assertEqual(ran, [["docker", "unpause", "abc"]])
+
+    def test_db_unpause_raises_when_db_never_turns_healthy(self) -> None:
+        saved = (sup.container_state, sup.health_status, sup.time.sleep)
+        try:
+            sup.container_state = lambda cid: "running"
+            sup.health_status = lambda cid: "starting"
+            sup.time.sleep = lambda seconds: None
+            with self.assertRaises(RuntimeError):
+                sup.db_unpause("abc", timeout=-1)
+        finally:
+            sup.container_state, sup.health_status, sup.time.sleep = saved
+
+    def test_pass_lines_naming_keeps_only_web_lines_and_caps_them(self) -> None:
+        out = "\n".join(["pull ok", "web-1 restart", "abcdef123456789 stopped", "-web- again", "other"] * 3)
+        lines = sup.pass_lines_naming(out, "abcdef1234567890ff", limit=4)
+        self.assertEqual(len(lines), 4)
+        self.assertTrue(all("web" in line or "abcdef123456" in line for line in lines))
+
 
 if __name__ == "__main__":
     unittest.main()

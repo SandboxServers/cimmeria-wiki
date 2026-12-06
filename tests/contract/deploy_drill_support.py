@@ -457,6 +457,22 @@ def container_state(container_id: str) -> str:
     return done.stdout.strip() if done.returncode == 0 else "missing"
 
 
+def container_facts(container_id: str) -> str:
+    """One line of docker facts: status, exit code, restart policy, restart count, start and finish times.
+    Used to explain a container that a drill killed but that is still listed as running."""
+    fmt = ("status={{.State.Status}} exit={{.State.ExitCode}} policy={{.HostConfig.RestartPolicy.Name}} "
+           "restarts={{.RestartCount}} started={{.State.StartedAt}} finished={{.State.FinishedAt}}")
+    done = _run(["docker", "container", "inspect", "-f", fmt, container_id], timeout=120)
+    return done.stdout.strip() if done.returncode == 0 else "missing"
+
+
+def pass_lines_naming(output: str, container_id: str, limit: int = 6) -> list[str]:
+    """Up to limit lines of Watchtower output that name the container (by short id or by the web compose name),
+    cut to 200 characters."""
+    short = container_id[:12]
+    return [line.strip()[:200] for line in output.splitlines() if short in line or "-web-" in line][:limit]
+
+
 def image_of(container_id: str) -> str:
     """The image id a container was created from; works while the container is stopped."""
     return _container_image(container_id)
@@ -503,10 +519,26 @@ def db_pause(project: str) -> str:
     return cid
 
 
-def db_unpause(container_id: str) -> None:
-    """Undo db_pause. Safe to call when the container is not paused (cleanup calls it twice)."""
-    if container_state(container_id) == "paused":
+def health_status(container_id: str) -> str:
+    """The docker State.Health.Status of a container (starting, healthy, unhealthy), or missing."""
+    done = _run(["docker", "container", "inspect", "-f", "{{.State.Health.Status}}", container_id], timeout=120)
+    return done.stdout.strip() if done.returncode == 0 else "missing"
+
+
+def db_unpause(container_id: str, timeout: float = 180) -> None:
+    """Undo db_pause, then wait until db reports healthy again. compose up -d web depends on db being healthy,
+    so an immediate restart after unpause fails with 'dependency failed: db is unhealthy'. Safe to call when the
+    container is not paused (cleanup calls it twice). Returns at once when db is missing. Raises after timeout."""
+    state = container_state(container_id)
+    if state == "missing":
+        return
+    if state == "paused":
         _must(_run(["docker", "unpause", container_id], timeout=120), "docker unpause db")
+    deadline = time.monotonic() + timeout
+    while health_status(container_id) != "healthy":
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"db did not report healthy within {timeout:.0f} s after unpause")
+        time.sleep(3)
 
 
 def docker_kill(container_id: str) -> None:
