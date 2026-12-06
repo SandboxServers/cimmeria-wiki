@@ -1,0 +1,129 @@
+"""Promote check for the release image (contract C10, WB-18a).
+
+problems(manifest, digest, labels) returns one string per broken rule. An empty list means
+promote. The checks: the manifest image digest equals the registry digest, and both are
+sha256 digests (sha256: then 64 lowercase hex); the bundle, data and source-commit values in
+the manifest are non-empty strings and equal the image labels (a missing value on both sides
+is a problem, never a match); the needs-update-php label equals the manifest bool as "true"
+or "false"; with --repository, the manifest image.repository equals the target repository.
+
+WB-17 (CI promote) and release.ps1 promote both call this file. It owns the rules, not the
+registry access.
+
+CLI: python tools/release/check_promote.py --manifest F --digest D --labels-json F
+Prints one line per problem and a status line. Exit 0 when promote, 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+LABEL_BUNDLE = "org.cimwiki.bundle.sha256"
+LABEL_DATA = "org.cimwiki.data.sha256"
+LABEL_NEEDS_UPDATE = "org.cimwiki.needs-update-php"
+LABEL_SOURCE_COMMIT = "org.cimwiki.source-commit"
+
+_DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def _get(obj: object, *path: str) -> object:
+    """Return obj[path[0]][path[1]]..., or None when any step is missing."""
+    cur = obj
+    for key in path:
+        if not isinstance(cur, dict) or key not in cur:
+            return None
+        cur = cur[key]
+    return cur
+
+
+def _is_digest(value: object) -> bool:
+    """True for a string of the form sha256:<64 lowercase hex> (the regex ^sha256:[0-9a-f]{64}$)."""
+    return isinstance(value, str) and _DIGEST_RE.fullmatch(value) is not None
+
+
+def _is_text(value: object) -> bool:
+    """True for a non-empty string. None, numbers and empty strings are not usable values."""
+    return isinstance(value, str) and value != ""
+
+
+def _check_label(found: list[str], labels: dict, key: str, expected: object, what: str) -> None:
+    """Append one problem when the manifest value is unusable or the label differs from it."""
+    if not _is_text(expected):
+        found.append(f"label {key}: manifest {what} must be a non-empty string, got {expected!r}")
+    elif labels.get(key) != expected:
+        found.append(f"label {key}: {labels.get(key)!r} != manifest {what} {expected!r}")
+
+
+def problems(manifest: dict, digest: str, labels: dict, repository: str | None = None) -> list[str]:
+    """Return the promote problems for one manifest, registry digest and image labels.
+
+    When repository is given (the reference promote pushes to), manifest image.repository must equal it.
+    """
+    if not isinstance(manifest, dict):
+        return ["manifest is not an object"]
+    found: list[str] = []
+
+    if repository is not None:
+        manifest_repository = _get(manifest, "image", "repository")
+        if manifest_repository != repository:
+            found.append(f"repository: manifest image.repository {manifest_repository!r} != target repository {repository!r}")
+
+    if not _is_digest(digest):
+        found.append(f"digest: registry digest {digest!r} is not sha256:<64 lowercase hex>")
+    manifest_digest = _get(manifest, "image", "digest")
+    if not _is_digest(manifest_digest):
+        found.append(f"digest: manifest image.digest {manifest_digest!r} is not sha256:<64 lowercase hex>")
+    elif manifest_digest != digest:
+        found.append(f"digest: manifest image.digest {manifest_digest!r} != registry digest {digest!r}")
+
+    _check_label(found, labels, LABEL_BUNDLE, _get(manifest, "bundle", "sha256"), "bundle sha256")
+    _check_label(found, labels, LABEL_DATA, _get(manifest, "data_export", "sha256"), "data_export sha256")
+
+    needs = manifest.get("needs_update_php")
+    if not isinstance(needs, bool):
+        found.append(f"manifest needs_update_php must be a JSON boolean, got {needs!r}")
+    else:
+        expected_needs = "true" if needs else "false"
+        if labels.get(LABEL_NEEDS_UPDATE) != expected_needs:
+            found.append(
+                f"label {LABEL_NEEDS_UPDATE}: {labels.get(LABEL_NEEDS_UPDATE)!r} != manifest needs_update_php {expected_needs!r}"
+            )
+
+    _check_label(found, labels, LABEL_SOURCE_COMMIT, manifest.get("source_commit"), "source_commit")
+    return found
+
+
+def _load_json(path: str) -> object:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python tools/release/check_promote.py")
+    parser.add_argument("--manifest", required=True)
+    parser.add_argument("--digest", required=True)
+    parser.add_argument("--labels-json", required=True)
+    parser.add_argument("--repository", help="target repository; manifest image.repository must equal it")
+    args = parser.parse_args(argv)
+    try:
+        manifest = _load_json(args.manifest)
+        labels = _load_json(args.labels_json)
+    except (OSError, ValueError) as exc:
+        print(f"check_promote status=fail reason={exc}")
+        return 1
+    if not isinstance(labels, dict):
+        print("check_promote status=fail reason=labels must be a JSON object")
+        return 1
+    found = problems(manifest, args.digest, {str(k): v for k, v in labels.items()}, args.repository)
+    for item in found:
+        print(f"check_promote: {item}")
+    status = "fail" if found else "pass"
+    print(f"check_promote status={status} problems={len(found)}")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

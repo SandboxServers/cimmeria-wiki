@@ -1,0 +1,24 @@
+# Release layer on the throwaway web image (WB-18a, contract C10). Built only by release.ps1 build.
+# BASE is the web image (its image ID or digest). The build context is stack/state/release/<v>/,
+# which holds this file, bundle.json and data-export.json. WB-18b adds the hook files here.
+ARG BASE
+FROM ${BASE}
+
+ARG PROBE=0
+ARG BUNDLE_SHA256=
+ARG DATA_SHA256=
+ARG DATA_VERSION=
+ARG NEEDS_UPDATE_PHP=false
+ARG SOURCE_COMMIT=
+
+# LocalSettings reads this with (bool) getenv(): "0" is off, "1" turns the probe table on.
+ENV CIMWIKI_PROBE_SCHEMA=${PROBE}
+
+COPY bundle.json /cimwiki/release/bundle.json
+COPY data-export.json /cimwiki/release/data-export.json
+
+LABEL org.cimwiki.bundle.sha256=${BUNDLE_SHA256} \
+      org.cimwiki.data.sha256=${DATA_SHA256} \
+      org.cimwiki.data.version=${DATA_VERSION} \
+      org.cimwiki.needs-update-php=${NEEDS_UPDATE_PHP} \
+      org.cimwiki.source-commit=${SOURCE_COMMIT}
