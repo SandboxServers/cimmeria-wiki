@@ -14,6 +14,19 @@ $wgBucketWriteEnabledNamespaces[12] = false;
 $wgBucketWriteEnabledNamespaces[14] = false;
 $wgBucketWriteEnabledNamespaces[3022] = true;
 
+// Prototype only: every account here edits from the loopback address, so the default per-IP and
+// newbie edit limits (8 per 60 s) stop the scripted cases before they reach the rights under test.
+// A null limit is not accepted by WRStats (window must be positive), so the limit is raised instead.
+// A refusal then shows its real reason (namespace protection, fence or rights).
+$wgRateLimits['edit']['ip'] = [ 100000, 60 ];
+$wgRateLimits['edit']['newbie'] = [ 100000, 60 ];
+
+// The sysop bot password carries the createeditmovepage grant but not delete. A grant narrows the
+// user's own rights, so the grant must include delete and undelete for the sysop group to delete
+// and restore pages. Only groups that already hold delete (sysop) gain anything from this.
+$wgGrantPermissions['createeditmovepage']['delete'] = true;
+$wgGrantPermissions['createeditmovepage']['undelete'] = true;
+
 // Bucket schema namespace (Bucket:, 9592) edit right: sync-bot through the cimwiki-sync grant, and sysop.
 // A bot password grant only narrows the user's own rights, so the sync-bot group needs the right too.
 $wgGrantPermissions['cimwiki-sync']['editbucket'] = true;

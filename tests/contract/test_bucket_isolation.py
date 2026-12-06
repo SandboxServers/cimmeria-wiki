@@ -225,7 +225,8 @@ class BucketIsolationTests(ContractTest):
             try:
                 case()
             except Exception as exc:  # an unexpected reply is an observation, not a crash
-                self._obs(case.__name__.strip("_").upper(), "case completes", type(exc).__name__, False)
+                detail = exc.code if isinstance(exc, ApiError) else type(exc).__name__
+                self._obs(case.__name__.strip("_").upper(), "case completes", detail, False)
         self._cleanup()
         result = "pass" if self.obs and all(item["ok"] for item in self.obs) else "fail"
         self.record("p1", EVIDENCE_CHECK, result, self.obs,
