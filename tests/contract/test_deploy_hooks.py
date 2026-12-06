@@ -353,6 +353,7 @@ class DeployHooksTest(ContractTest):
             "'int-vs-float' => ['{\"a\":1000}', '{\"a\":1e3}'],"
             "'key-order' => ['{\"b\":1,\"a\":2}', '{\"a\":2,\"b\":1}'],"
             "'crlf-trailing' => ['{\"a\":1}'.chr(13).chr(10).chr(10), '{\"a\":1}'],"
+            "'empty-object-vs-array' => ['{\"a\":{}}', '{\"a\":[]}'],"
             "];"
             "$r = [];"
             "foreach ($cases as $k => $p) { $r[$k] = $m->invoke(null, $p[0], $p[1]) ? 'same' : 'differ'; }"
@@ -367,7 +368,7 @@ class DeployHooksTest(ContractTest):
         self._check("strict compare: 1e3 and 1000 differ, 0 and false differ, 1e3 float and 1000 int differ, "
                     "key order and CRLF/trailing whitespace are tolerated", {
                         "string-1e3": "differ", "zero-vs-false": "differ", "int-vs-float": "differ",
-                        "key-order": "same", "crlf-trailing": "same"}, actual)
+                        "key-order": "same", "crlf-trailing": "same", "empty-object-vs-array": "differ"}, actual)
 
     def test_v2_probe_env_and_table_are_present(self) -> None:
         env = _run(_compose(self.stack.project, "exec", "-T", "web", "sh", "-c", 'printf %s "$CIMWIKI_PROBE_SCHEMA"'))

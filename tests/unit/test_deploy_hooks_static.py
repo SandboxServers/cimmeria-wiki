@@ -232,7 +232,8 @@ class InstallReleaseTest(unittest.TestCase):
         # MediaWiki re-encodes the JSON release page on save, so the stored text is compared as decoded JSON.
         # MediaWiki 1.47 has no Content::preSaveTransform(), so the comparison is done here.
         self.assertIn("function same(", self.text)
-        self.assertIn("is_array( $x ) && is_array( $y ) && self::canonical( $x ) === self::canonical( $y )", self.text)
+        self.assertIn("is_array( $x ) || is_object( $x )", self.text)
+        self.assertIn("self::canonical( $x ) === self::canonical( $y )", self.text)
         self.assertIn("self::same( $existing->getText(), $new )", self.text)
         self.assertIn("!self::same( $after->getText(), $new )", self.text)
         self.assertNotIn("preSaveTransform", self.text)
@@ -243,9 +244,17 @@ class InstallReleaseTest(unittest.TestCase):
         code = self.text.split("private static function same(", 1)[1]
         self.assertNotRegex(code, r"\$[xy]\s*==")
         self.assertNotRegex(code, r"\$[xy]\s*!=")
-        self.assertIn("ksort( $value, SORT_STRING )", self.text)
-        self.assertIn("private static function canonical( array $value ): array", self.text)
+        self.assertIn("ksort( $vars, SORT_STRING )", self.text)
+        self.assertIn("private static function canonical( $value ): string", self.text)
 
+    def test_empty_object_is_not_decoded_as_an_array(self) -> None:
+        # WB-19a step 4: objects stay stdClass so {} re-encodes as {} and never equals [].
+        code = self.text.split("private static function same(", 1)[1].split("private static function canonical(", 1)[0]
+        self.assertIn("$x = json_decode( $a );", code)
+        self.assertIn("$y = json_decode( $b );", code)
+        self.assertNotIn("json_decode( $a, true )", self.text)
+        self.assertNotIn("json_decode( $b, true )", self.text)
+        self.assertIn("$out = new stdClass();", self.text)
 
 class DockerfileReleaseTest(unittest.TestCase):
     def setUp(self) -> None:
