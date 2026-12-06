@@ -14,7 +14,7 @@ This repository is the public wiki for Stargate Worlds (SGW): reader-facing page
 - **Evidence:** prototype results go only to `evidence/p0/` or `evidence/p1/`. They never satisfy a launch gate. `evidence/gates/` is written only against a real release.
 - **Public repository.** No IP addresses (loopback only in test notes), no hostnames of private infrastructure, no credentials, tokens, account names or secret values. Secrets come from environment variables or the secret store, referenced by name only.
 - **No third-party transcripts, images or proprietary binaries** are committed. Test images are generated in code.
-- **Line endings and size:** `*.md` and `*.ps1` are CRLF, the rest LF (`.gitattributes`). Soft cap 500 lines per file, hard cap 700.
+- **Line endings and size:** `*.md` and `*.ps1` are CRLF, the rest LF (`.gitattributes`). Soft cap 500 lines per file, hard cap 700. Machine-written evidence/**/*.json is exempt from the line caps; check-repo.ps1 still scans it for secrets, addresses and line endings.
 - **Shell:** PowerShell 7. Read files with the Read and Grep tools, not `cat`. No `git stash`, no `git push --force`, no `git worktree prune`, no `docker system prune` or volume prune.
 
 ## Where things live

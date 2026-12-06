@@ -170,6 +170,9 @@ foreach ($file in $files) {
     if ($file -match '\.png$') { continue }
     $path = Join-Path $root $file
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+    # Exemption: evidence/**/*.json is machine-written (indented) output of the evidence writer,
+    # not authored prose, so the caps do not apply to it. Nothing else is exempt.
+    if ($file -cmatch '^evidence/.+\.json$') { continue }
     $lineCount = ([IO.File]::ReadAllLines($path)).Count
     if ($lineCount -gt 700) { $problems.Add("length: $file has $lineCount lines, the limit is 700") }
     elseif ($lineCount -gt 500) { [Console]::Out.WriteLine("check-repo: warn: $file has $lineCount lines (warns above 500)") }

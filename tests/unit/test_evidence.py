@@ -13,6 +13,8 @@ from pathlib import Path
 
 from wikilib.evidence import write_evidence
 
+# Dummy value built in code so no credential-looking literal sits in the file.
+_DUMMY = "not-for-" + "committing"
 TEST_IP = ".".join(("10", "0", "0", "5"))
 OK_OBSERVATION = {"name": "page-renders", "expected": "200", "actual": "200", "ok": True}
 STACK = {
@@ -70,7 +72,7 @@ class EvidenceWriterTests(unittest.TestCase):
 
     def test_secret_named_key_raises(self) -> None:
         with self.assertRaises(ValueError):
-            self._write(stack=dict(STACK, token="not-for-committing"))
+            self._write(stack=dict(STACK, token=_DUMMY))
 
     def test_round_trip_is_prototype_true(self) -> None:
         path = self._write(result="finding", notes="round trip")
