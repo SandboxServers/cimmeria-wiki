@@ -1,12 +1,15 @@
 # Throwaway MediaWiki stack for P0 and P1 (WB-09). Docker on this workstation, loopback ports only.
-# Usage: stack.ps1 fetch | up [-Overlay <names>] | accounts | status | down
-# checkpoint and restore are added by WB-18b.
+# Usage: stack.ps1 fetch | up [-Overlay <names>] | accounts | status | down | checkpoint <dir> | restore <path>
+# checkpoint writes <dir>\db.sql.gz and <dir>\images.tar.gz. restore takes such a directory, or one *.sql.gz
+# file for the database only (WB-18b, ruling 1). The Moderation stash is inside both (ruling 2).
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('fetch', 'up', 'accounts', 'status', 'down')]
+    [ValidateSet('fetch', 'up', 'accounts', 'status', 'down', 'checkpoint', 'restore')]
     [string]$Command,
-    [string[]]$Overlay = @()
+    [string[]]$Overlay = @(),
+    [Parameter(Position = 1)]
+    [string]$Path
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,6 +24,10 @@ $StackJsonPath = Join-Path $StateDir 'stack.json'
 $AccountsPath = Join-Path $StateDir 'accounts.json'
 $LogDir = Join-Path $StateDir 'logs'
 $Project = 'cimwiki-' + ((Split-Path -Leaf $WorktreeDir).ToLowerInvariant() -replace '[^a-z0-9_-]', '-')
+$CheckpointsDir = Join-Path $StateDir 'checkpoints'
+# Names inside a checkpoint directory (WB-18b, ruling 1).
+$CheckpointDbName = 'db.sql.gz'
+$CheckpointImagesName = 'images.tar.gz'
 
 # C4 test roles. Groups are comma-separated for createAndPromote --custom-groups.
 $Roles = @(
@@ -171,7 +178,7 @@ function Invoke-Up {
         }
     }
 
-    foreach ($d in @('state', 'state\flags', 'state\logs', 'state\overlays-active')) {
+    foreach ($d in @('state', 'state\flags', 'state\logs', 'state\checkpoints', 'state\overlays-active')) {
         New-Item -ItemType Directory -Force -Path (Join-Path $StackDir $d) | Out-Null
     }
     $active = Join-Path $StateDir 'overlays-active'
@@ -198,7 +205,6 @@ function Invoke-Up {
         $map['FILES_PORT'] = $files
     }
     $map['CIMWIKI_SERVER'] = "http://127.0.0.1:$($map['WIKI_PORT'])"
-    $map['CIMWIKI_PROBE_SCHEMA'] = ''
     $map['WEB_IMAGE'] = "cimwiki-web-$($Project):local"
     $map['MARIADB_IMAGE'] = [string]$lock.mariadb_image
     $map['NGINX_IMAGE'] = [string]$lock.nginx_image
@@ -318,10 +324,93 @@ function Invoke-Down {
     Write-Output "stack status=down project=$Project wiki_url=-"
 }
 
+function Assert-StackUp {
+    if (-not (Test-Path -LiteralPath $EnvPath -PathType Leaf)) { throw 'stack is not up; run stack.ps1 up' }
+}
+
+# checkpoint <dir>: dumps the wiki database (Moderation and UploadStash tables included) and the whole
+# images volume (temp/ included) into <dir>. Files leave the containers with docker compose cp.
+function Invoke-Checkpoint {
+    Assert-StackUp
+    if (-not $Path) { throw 'checkpoint needs a directory: stack.ps1 checkpoint <dir>' }
+    $dir = [IO.Path]::GetFullPath($Path)
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $dbOut = Join-Path $dir $CheckpointDbName
+    $imagesOut = Join-Path $dir $CheckpointImagesName
+    if ((Test-Path -LiteralPath $dbOut) -or (Test-Path -LiteralPath $imagesOut)) {
+        throw "checkpoint directory already holds a checkpoint; use an empty directory: $dir"
+    }
+
+    # Runs in db with its own environment, so the password never reaches the command line.
+    $dump = 'MYSQL_PWD="$MARIADB_PASSWORD" mariadb-dump --single-transaction --quick --no-tablespaces -u wiki wiki > /tmp/cimwiki-checkpoint.sql && gzip -f /tmp/cimwiki-checkpoint.sql && gzip -t /tmp/cimwiki-checkpoint.sql.gz'
+    try {
+        Invoke-ComposeRaw @('exec', '-T', 'db', 'sh', '-c', $dump) | Out-Null
+        Invoke-ComposeRaw @('cp', 'db:/tmp/cimwiki-checkpoint.sql.gz', $dbOut) | Out-Null
+    } finally {
+        Invoke-ComposeRaw @('exec', '-T', 'db', 'rm', '-f', '/tmp/cimwiki-checkpoint.sql.gz') | Out-Null
+    }
+
+    $tar = Invoke-WebExec @('sh', '-c', 'tar -C /var/www/html -czf /tmp/cimwiki-checkpoint-images.tar.gz images && tar -tzf /tmp/cimwiki-checkpoint-images.tar.gz > /dev/null')
+    try {
+        if ($tar.Code -ne 0) { $tar.Out | Select-Object -Last 10 | Out-Host; throw "images archive failed (exit $($tar.Code))" }
+        Invoke-ComposeRaw @('cp', 'web:/tmp/cimwiki-checkpoint-images.tar.gz', $imagesOut) | Out-Null
+    } finally {
+        Invoke-ComposeRaw @('exec', '-T', 'web', 'rm', '-f', '/tmp/cimwiki-checkpoint-images.tar.gz') | Out-Null
+    }
+    Write-Output "checkpoint status=ok dir=$dir files=$CheckpointDbName,$CheckpointImagesName"
+}
+
+# restore <dir>|<file.sql.gz>: stops web, reloads the database as root and (for a directory) refills the
+# images volume. Starts web again, so the running image is kept. Binary data never passes through a pipe.
+function Invoke-Restore {
+    Assert-StackUp
+    if (-not $Path) { throw 'restore needs a checkpoint: stack.ps1 restore <dir> or stack.ps1 restore <file.sql.gz>' }
+    $src = [IO.Path]::GetFullPath($Path)
+    if (Test-Path -LiteralPath $src -PathType Container) {
+        $dbFile = Join-Path $src $CheckpointDbName
+        $imagesFile = Join-Path $src $CheckpointImagesName
+        if (-not ((Test-Path -LiteralPath $dbFile -PathType Leaf) -and (Test-Path -LiteralPath $imagesFile -PathType Leaf))) {
+            throw "restore directory needs $CheckpointDbName and $CheckpointImagesName, not found in $src"
+        }
+        $withImages = $true
+    } elseif ((Test-Path -LiteralPath $src -PathType Leaf) -and ($src -like '*.sql.gz')) {
+        $dbFile = $src
+        $withImages = $false
+    } else {
+        throw "restore takes a checkpoint directory or a *.sql.gz file: $src"
+    }
+    $envMap = Read-EnvFile
+
+    Invoke-ComposeRaw @('stop', 'web') | Out-Host
+    Invoke-ComposeRaw @('cp', $dbFile, 'db:/tmp/cimwiki-restore.sql.gz') | Out-Null
+    $load = 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -u root -e "DROP DATABASE wiki; CREATE DATABASE wiki" && gzip -dc /tmp/cimwiki-restore.sql.gz > /tmp/cimwiki-restore.sql && MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -u root wiki < /tmp/cimwiki-restore.sql; rc=$?; rm -f /tmp/cimwiki-restore.sql /tmp/cimwiki-restore.sql.gz; exit $rc'
+    Invoke-ComposeRaw @('exec', '-T', 'db', 'sh', '-c', $load) | Out-Null
+
+    if ($withImages) {
+        # The images archive reaches the run container through the /cimwiki/checkpoints mount (state/checkpoints).
+        New-Item -ItemType Directory -Force -Path $CheckpointsDir | Out-Null
+        $staged = Join-Path $CheckpointsDir 'restore-images.tar.gz'
+        Copy-Item -LiteralPath $imagesFile -Destination $staged -Force
+        try {
+            $refill = 'find /var/www/html/images -mindepth 1 -delete && tar -C /var/www/html -xzf /cimwiki/checkpoints/restore-images.tar.gz'
+            Invoke-ComposeRaw @('run', '--rm', '--no-deps', '--entrypoint', 'sh', 'web', '-c', $refill) | Out-Null
+        } finally {
+            Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    Invoke-ComposeRaw @('start', 'web') | Out-Null
+    $server = [string]$envMap['CIMWIKI_SERVER']
+    Wait-Until -TimeoutSeconds 180 -What 'siteinfo after restore' -Check { $null -ne (Get-SiteInfo $server) }
+    Write-Output "restore status=ok source=$src images=$($withImages.ToString().ToLowerInvariant())"
+}
+
 switch ($Command) {
     'fetch' { Invoke-Fetch }
     'up' { Invoke-Up }
     'accounts' { Invoke-Accounts }
     'status' { Invoke-Status }
     'down' { Invoke-Down }
+    'checkpoint' { Invoke-Checkpoint }
+    'restore' { Invoke-Restore }
 }
