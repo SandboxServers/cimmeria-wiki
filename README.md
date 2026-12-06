@@ -21,7 +21,9 @@ stack/                 compose.yaml versions.lock.json stack.ps1
   overlays/            *.php (opt-in config, one file per experiment)
   extensions/CimWikiGuard/  extension.json includes/*.php i18n/en.json
   files/nginx.conf
+  release/             Dockerfile.release hooks/ release.ps1 registry.yaml watchtower.yaml (WB-18b, WB-18c)
   vendor/ state/       (gitignored: fetched extensions; generated secrets, ports, flags, logs)
+deploy/colo/           compose.yaml env.example README.md (template; never run by an agent)
 tests/                 __init__.py unit/__init__.py contract/__init__.py visual/README.md
 evidence/              p0/.gitkeep p1/.gitkeep gates/README.md
 ```
@@ -36,7 +38,7 @@ Entries for later waves (`.github/workflows/`, `stack/`, most of `wikilib/`) do 
 | Unit tests | `pwsh -NoProfile -File tools/dev/test.ps1 [-Pattern test_x*.py]` |
 | Lint (every `tools/ci/check_*.py`, `php -l` in Docker, `docker compose config -q`) | `pwsh -NoProfile -File tools/dev/test.ps1 -Lint` |
 | Contract tests (stack must be up; fails, never skips, if it is down) | `pwsh -NoProfile -File tools/dev/test.ps1 -Contract [-Pattern ...]` |
-| Stack | `pwsh -NoProfile -File stack/stack.ps1 fetch\|up\|accounts\|status\|down [-Overlay a,b]` |
+| Stack | `pwsh -NoProfile -File stack/stack.ps1 fetch\|up\|accounts\|status\|down [-Overlay a,b] [-ComposeOverride <file>]` |
 
 `test.ps1` prints a last line `test.ps1 status=<pass|fail> suite=<unit|lint|contract> ran=<n> failed=<n>` and exits non-zero on failure.
 
