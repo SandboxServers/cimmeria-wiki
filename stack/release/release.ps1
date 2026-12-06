@@ -139,6 +139,11 @@ function Invoke-Build {
     $inspect = Invoke-Native 'docker' @('image', 'inspect', '--format', '{{.Id}}', $stackMap['WEB_IMAGE'])
     if ($inspect.Code -ne 0) { throw "web image $($stackMap['WEB_IMAGE']) is missing; run stack.ps1 up" }
     $base = $inspect.Out[0].Trim()
+    # A digest-pinned local reference. Under the containerd image store, FROM <bare image ID> does not resolve.
+    $repoDigests = (Invoke-Native 'docker' @('image', 'inspect', '--format', '{{json .RepoDigests}}', $stackMap['WEB_IMAGE'])).Out
+    $repoName = ($stackMap['WEB_IMAGE'] -split ':')[0]
+    $pinned = @(($repoDigests[0] | ConvertFrom-Json) | Where-Object { $_ -like "$repoName@sha256:*" })
+    if ($pinned.Count -gt 0) { $base = [string]$pinned[0] } else { $base = $stackMap['WEB_IMAGE'] }
     $commit = (Invoke-Native 'git' @('-C', $WorktreeDir, 'rev-parse', 'HEAD')).Out[0].Trim()
     if ($commit -notmatch '^[0-9a-f]{40}$') { throw 'git rev-parse HEAD gave no commit' }
 
