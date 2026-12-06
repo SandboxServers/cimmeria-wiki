@@ -36,6 +36,19 @@ def _recent_revids_with_tag(api) -> set[int]:
     return {int(item["revid"]) for item in reply["query"]["recentchanges"]}
 
 
+def _tag_refused(call) -> bool:
+    """True when a tag request is refused: an API error, or core's failure status in the reply.
+
+    Core answers a refused tag change with HTTP 200 and status "failure" in the tag result, so
+    an ApiError alone is not enough to read a refusal.
+    """
+    try:
+        reply = call()
+    except ApiError:
+        return True
+    return any(item.get("status") == "failure" for item in reply.get("tag", []))
+
+
 class AiLabelTest(ContractTest):
     observations: list[dict] = []
 
@@ -89,11 +102,8 @@ class AiLabelTest(ContractTest):
         title = self.unique_title("Agent", "AiLabelRemove")
         revid = self._publish_new(title, "== Remove ==\ntag removal probe")
         sysop = self.api("sysop")
-        refused = False
-        try:
-            sysop.post(action="tag", revid=str(revid), remove=TAG, token=sysop.token("csrf"))
-        except ApiError:
-            refused = True
+        refused = _tag_refused(lambda: sysop.post(action="tag", revid=str(revid), remove=TAG,
+                                                  token=sysop.token("csrf")))
         still = TAG in _tags_of_revision(sysop, revid)
         self._observe("case 4 sysop remove refused", "refused, tag kept",
                       f"refused={refused} tag_kept={still}", refused and still)
@@ -105,11 +115,8 @@ class AiLabelTest(ContractTest):
         reply = self.api("trusted").edit(title, "== Add ==\nhuman text", "WB-11b human add")
         revid = int(reply["edit"]["newrevid"])
         publisher = self.api("publisher")
-        refused = False
-        try:
-            publisher.post(action="tag", revid=str(revid), add=TAG, token=publisher.token("csrf"))
-        except ApiError:
-            refused = True
+        refused = _tag_refused(lambda: publisher.post(action="tag", revid=str(revid), add=TAG,
+                                                      token=publisher.token("csrf")))
         tags = _tags_of_revision(self.api("sysop"), revid)
         self._observe("case 5 publisher add refused", "refused, no tag",
                       f"refused={refused} tags={','.join(tags)}", refused and TAG not in tags)
@@ -118,12 +125,15 @@ class AiLabelTest(ContractTest):
 
     def test_6_publisher_burst_has_no_rate_limit(self) -> None:
         title = self.unique_title("Agent", "AiLabelBurst")
-        publisher = self.api("publisher")
+        api = self.api("publisher")
         start = time.monotonic()
         errors: list[str] = []
+        base: int | None = None
         for index in range(BURST_EDITS):
             try:
-                publisher.edit(title, f"== Burst ==\nedit {index}", f"WB-11b burst {index}")
+                result = publish(api, title, f"== Burst ==\nedit {index}".encode("utf-8"), base,
+                                 summary=f"WB-11b burst {index}")
+                base = result.revid
             except ApiError as err:
                 errors.append(err.code)
         elapsed = time.monotonic() - start

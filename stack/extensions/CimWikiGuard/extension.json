@@ -24,7 +24,6 @@
 		"ListDefinedTags": "CimWikiGuard\\AiEditTag::onListDefinedTags",
 		"ChangeTagsListActive": "CimWikiGuard\\AiEditTag::onChangeTagsListActive",
 		"RecentChange_save": "CimWikiGuard\\AiEditTag::onRecentChange_save",
-		"PageSaveComplete": "CimWikiGuard\\AiEditTag::onPageSaveComplete",
 		"ChangeTagsAllowedAdd": "CimWikiGuard\\AiEditTag::onChangeTagsAllowedAdd",
 		"ChangeTagCanDelete": "CimWikiGuard\\AiEditTag::onChangeTagCanDelete"
 	},

@@ -42,8 +42,12 @@ final class AiEditTag {
 	}
 
 	/**
-	 * RecentChange_save handler. Adds the tag to the recent-change row of an ai-agent edit. This
-	 * is server-side, so it does not need applychangetags, which ai-agent does not have.
+	 * RecentChange_save handler. Adds the tag to the recent-change row of an ai-agent edit. Core
+	 * writes that row with the revision id too, so the saved revision carries the tag as well.
+	 * This is server-side, so it does not need applychangetags, which ai-agent does not have.
+	 * A separate tag row on the revision made before this save would collide with the
+	 * (rev, tag) unique key of change_tag and drop the recent-change tag, so no PageSaveComplete
+	 * handler is used.
 	 *
 	 * @param \MediaWiki\RecentChanges\RecentChange $rc The recent change being saved
 	 * @return bool Always true
@@ -51,27 +55,6 @@ final class AiEditTag {
 	public static function onRecentChange_save( $rc ): bool {
 		if ( self::isAiPerformer( $rc->getPerformerIdentity() ) ) {
 			$rc->addTags( [ self::TAG ] );
-		}
-		return true;
-	}
-
-	/**
-	 * PageSaveComplete handler. Tags the saved revision itself, so prop=revisions&rvprop=tags
-	 * shows the tag as well as recent changes.
-	 *
-	 * @param mixed ...$args WikiPage, UserIdentity, summary, flags, RevisionRecord, EditResult
-	 * @return bool Always true
-	 */
-	public static function onPageSaveComplete( ...$args ): bool {
-		$user = $args[1] ?? null;
-		$revisionRecord = $args[4] ?? null;
-		if ( $revisionRecord === null || !self::isAiPerformer( $user ) ) {
-			return true;
-		}
-		$revId = (int)$revisionRecord->getId();
-		if ( $revId > 0 ) {
-			MediaWikiServices::getInstance()->getChangeTagsStore()
-				->addTags( [ self::TAG ], null, $revId, null );
 		}
 		return true;
 	}
