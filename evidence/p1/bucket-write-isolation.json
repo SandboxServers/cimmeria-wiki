@@ -1,6 +1,6 @@
 {
   "check": "bucket-write-isolation",
-  "check_commit": "69c6817c0bfd0247095d9127a7518dc24a502526",
+  "check_commit": "a26ab3827a911c068c5f544bda6c3dbf445a1d66",
   "notes": "Synthetic WB-16 prototype. Observations only, not a launch gate.",
   "observations": [
     {
@@ -28,16 +28,22 @@
       "ok": true
     },
     {
-      "actual": "protectednamespace",
-      "expected": "case completes",
+      "actual": "0 rows remain",
+      "expected": "no row left under a non-Record page",
       "name": "I4",
-      "ok": false
+      "ok": true
     },
     {
-      "actual": "protectednamespace",
-      "expected": "case completes",
+      "actual": "0 rows",
+      "expected": "rows removed by delete",
       "name": "I5",
-      "ok": false
+      "ok": true
+    },
+    {
+      "actual": "identical",
+      "expected": "rows identical after undelete",
+      "name": "I5",
+      "ok": true
     },
     {
       "actual": "1 rows",
@@ -118,18 +124,42 @@
       "ok": true
     },
     {
-      "actual": "protectednamespace",
-      "expected": "case completes",
+      "actual": "permissiondenied",
+      "expected": "autoconfirmed refused undelete of Record page",
       "name": "I10",
-      "ok": false
+      "ok": true
+    },
+    {
+      "actual": "permissiondenied",
+      "expected": "moderator refused undelete of Record page",
+      "name": "I10",
+      "ok": true
+    },
+    {
+      "actual": "permissiondenied",
+      "expected": "sysop refused undelete of Record page",
+      "name": "I10",
+      "ok": true
+    },
+    {
+      "actual": "permissiondenied",
+      "expected": "import-bot refused undelete of Record page",
+      "name": "I10",
+      "ok": true
+    },
+    {
+      "actual": "deleted",
+      "expected": "Record page still deleted",
+      "name": "I10",
+      "ok": true
     }
   ],
   "prototype": true,
-  "ran_at": "2026-12-06T03:55:34Z",
-  "result": "fail",
+  "ran_at": "2026-12-06T04:30:38Z",
+  "result": "pass",
   "schema": "cimwiki-evidence/1",
   "stack": {
-    "config_hash": "sha256:930d6ed37985a99a62d9ba30ff4c2c8aa63c7ae1fff94a51d938b7891164751a",
+    "config_hash": "sha256:405168774704aafb50d9cac3f18108dfeec38e00f3ede2c8d2525c86fdd98961",
     "database": "mariadb:11.4",
     "extensions": {
       "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
