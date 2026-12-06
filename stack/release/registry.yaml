@@ -1,0 +1,17 @@
+# Throwaway local registry for release.ps1 (WB-18a). Loopback only; not GHCR, not the colo host.
+# Project name cimwiki-<worktree>-reg is set by release.ps1 (-p), not here.
+# registry:2 is pinned by digest, looked up with docker pull on 2026-12-06:
+#   registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+# REG_PORT is a free loopback port written to stack/state/release/registry.env by registry-up.
+services:
+  registry:
+    image: registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+    environment:
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${REG_PORT:?run release.ps1 registry-up first}:5000"
+    volumes:
+      - reg-data:/var/lib/registry
+
+volumes:
+  reg-data: {}
