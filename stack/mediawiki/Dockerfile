@@ -1,0 +1,7 @@
+# Pinned MediaWiki 1.47 image (digest from docker buildx imagetools inspect mediawiki:1.47).
+FROM mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115
+
+# Fetched by stack.ps1 fetch at the commits recorded in versions.lock.json.
+COPY vendor/Moderation /var/www/html/extensions/Moderation
+COPY vendor/Bucket /var/www/html/extensions/Bucket
+COPY extensions/CimWikiGuard /var/www/html/extensions/CimWikiGuard
