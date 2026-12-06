@@ -21,11 +21,18 @@ $wgBucketWriteEnabledNamespaces[3022] = true;
 $wgRateLimits['edit']['ip'] = [ 100000, 60 ];
 $wgRateLimits['edit']['newbie'] = [ 100000, 60 ];
 
-// The sysop bot password carries the createeditmovepage grant but not delete. A grant narrows the
-// user's own rights, so the grant must include delete and undelete for the sysop group to delete
-// and restore pages. Only groups that already hold delete (sysop) gain anything from this.
-$wgGrantPermissions['createeditmovepage']['delete'] = true;
-$wgGrantPermissions['createeditmovepage']['undelete'] = true;
+// Test-only maintenance group p1-maint (WB-16 stack fixture). It models a privileged maintenance path
+// that does not exist in production. Only this overlay defines it, and accounts creates its account
+// only while p1-bucket is active (stack.ps1 P1MaintRole), so the group is unreachable on any other stack.
+// It holds the rights the I4, I5 and I10 cases need and nothing else. The sysop group is unchanged.
+$wgGroupPermissions['p1-maint']['editrecord'] = true;
+$wgGroupPermissions['p1-maint']['move'] = true;
+$wgGroupPermissions['p1-maint']['delete'] = true;
+$wgGroupPermissions['p1-maint']['undelete'] = true;
+$wgGroupPermissions['p1-maint']['deletedhistory'] = true;
+// A bot password grant narrows the user's rights to the grants it selects. The p1-maint bot password
+// selects delete, so the delete grant must also carry undelete for the account to restore pages.
+$wgGrantPermissions['delete']['undelete'] = true;
 
 // Bucket schema namespace (Bucket:, 9592) edit right: sync-bot through the cimwiki-sync grant, and sysop.
 // A bot password grant only narrows the user's own rights, so the sync-bot group needs the right too.

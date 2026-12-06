@@ -5,6 +5,11 @@ as `stack.ps1 up -Overlay p1-bucket`. Setup fails unless p1-bucket is listed in
 stack/state/stack.json. Cases I1-I10 are observations: a refused or unexpected outcome is
 recorded in evidence/p1 as a fail or finding and does not stop the run. Only setup errors raise.
 Rows are read with db_query on bucket__ability_record (Bucket's table for ability_record).
+
+Cases I4, I5 and I10 act as MAINT_ROLE, a test-only maintenance group (p1-maint) defined by
+stack/overlays/p1-bucket.php. It models a privileged maintenance path that does not exist in
+production and is a stack-only fixture; it is reachable only while p1-bucket is active. The
+restricted roles (autoconfirmed, moderator, sysop, import-bot) stay refused where I10 asserts it.
 """
 
 from __future__ import annotations
@@ -26,6 +31,9 @@ MODULE_TITLE = "Module:RecordStore"
 SETTLE_SECONDS = 8.0
 EVIDENCE_CHECK = "bucket-write-isolation"
 ROLES_EDIT_RECORD = ("user", "autoconfirmed", "trusted", "moderator", "sysop")
+# Test-only maintenance role (p1-maint, stack fixture); see the module docstring.
+MAINT_ROLE = "p1-maint"
+UNDELETE_REFUSED = ("autoconfirmed", "moderator", "sysop", "import-bot")
 
 
 def _invoke(ability_id: int) -> str:
@@ -127,7 +135,7 @@ class BucketIsolationTests(ContractTest):
     def _i4(self) -> None:
         pid2 = self._pid("Record:Ability/2")
         title = self.unique_title("", "WB16 Moved I4")
-        self._act("sysop", action="move", **{"from": "Record:Ability/2"}, to=title,
+        self._act(MAINT_ROLE, action="move", **{"from": "Record:Ability/2"}, to=title,
                   noredirect=1, movetalk=0, reason="WB-16 I4")
         rows = self._settled_rows(pid2 or 0)
         self._obs("I4", "no row left under a non-Record page", f"{len(rows)} rows remain", not rows)
@@ -136,10 +144,10 @@ class BucketIsolationTests(ContractTest):
         pid3 = self._pid("Record:Ability/3")
         before = self._wait_rows(pid3 or 0, 1)
         digest = _digest(before)
-        self._act("sysop", action="delete", title="Record:Ability/3", reason="WB-16 I5")
+        self._act(MAINT_ROLE, action="delete", title="Record:Ability/3", reason="WB-16 I5")
         after_delete = self._settled_rows(pid3 or 0)
         self._obs("I5", "rows removed by delete", f"{len(after_delete)} rows", not after_delete)
-        self._act("sysop", action="undelete", title="Record:Ability/3", reason="WB-16 I5")
+        self._act(MAINT_ROLE, action="undelete", title="Record:Ability/3", reason="WB-16 I5")
         restored = self._wait_rows(self._pid("Record:Ability/3") or 0, len(before))
         self._obs("I5", "rows identical after undelete", "identical" if _digest(restored) == digest
                   else "differ", _digest(restored) == digest)
@@ -193,8 +201,8 @@ class BucketIsolationTests(ContractTest):
         self._obs("I9", "no row written by the refused move", f"{len(rows)} rows", not rows)
 
     def _i10(self) -> None:
-        self._act("sysop", action="delete", title="Record:Ability/4", reason="WB-16 I10")
-        for role in ("autoconfirmed", "moderator"):
+        self._act(MAINT_ROLE, action="delete", title="Record:Ability/4", reason="WB-16 I10")
+        for role in UNDELETE_REFUSED:
             try:
                 self._act(role, action="undelete", title="Record:Ability/4", reason="WB-16 I10")
                 self._obs("I10", f"{role} refused undelete of Record page", "accepted", False)
@@ -205,7 +213,7 @@ class BucketIsolationTests(ContractTest):
 
     def _cleanup(self) -> None:
         for step in (
-            lambda: self._act("sysop", action="undelete", title="Record:Ability/4", reason="WB-16 cleanup"),
+            lambda: self._act(MAINT_ROLE, action="undelete", title="Record:Ability/4", reason="WB-16 cleanup"),
             lambda: self.api("sync-bot").edit(MODULE_TITLE, self.original_lua, "WB-16 cleanup module"),
         ):
             try:

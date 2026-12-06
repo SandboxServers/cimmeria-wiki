@@ -35,6 +35,9 @@ $Roles = @(
     [pscustomobject]@{ Role = 'feedback-bot'; Username = 'P0 Feedback bot'; Groups = 'feedback-bot' }
 )
 $BotGrants = 'basic,highvolume,editpage,editprotected,createeditmovepage,uploadfile,uploadeditmovefile,patrol,rollback,editinterface,editsiteconfig,cimwiki-records,cimwiki-review,cimwiki-agentpages,cimwiki-sync,cimwiki-generated'
+# p1-bucket test fixture only (WB-16). A privileged maintenance account that does not exist in production.
+# Its group and rights are defined in stack/overlays/p1-bucket.php. Added by accounts only while p1-bucket is active.
+$P1MaintRole = [pscustomobject]@{ Role = 'p1-maint'; Username = 'P1 Maintenance'; Groups = 'p1-maint'; Grants = 'basic,createeditmovepage,delete,cimwiki-records' }
 
 function Get-Lock {
     return Get-Content -LiteralPath $LockPath -Raw | ConvertFrom-Json
@@ -265,7 +268,9 @@ function Invoke-Accounts {
     if (-not (Get-SiteInfo $map['CIMWIKI_SERVER'])) { throw 'wiki is not answering; run stack.ps1 status' }
 
     $accounts = [ordered]@{}
-    foreach ($r in $Roles) {
+    $roles = @($Roles)
+    if (Test-BucketOverlay) { $roles += $P1MaintRole }
+    foreach ($r in $roles) {
         $accountPw = New-HexSecret 24
         $create = @('php', 'maintenance/createAndPromote.php', '--force')
         if ($r.Groups) { $create += @('--custom-groups', $r.Groups) }
@@ -274,7 +279,8 @@ function Invoke-Accounts {
         if ($made.Code -ne 0) { throw "createAndPromote failed for role $($r.Role) (exit $($made.Code))" }
 
         $botPw = New-HexSecret 24
-        $bot = Invoke-WebExec @('php', 'maintenance/createBotPassword.php', '--appid', 'p0', '--grants', $BotGrants, $r.Username, $botPw)
+        $grants = if ($r.Grants) { $r.Grants } else { $BotGrants }
+        $bot = Invoke-WebExec @('php', 'maintenance/createBotPassword.php', '--appid', 'p0', '--grants', $grants, $r.Username, $botPw)
         if ($bot.Code -ne 0) { throw "createBotPassword failed for role $($r.Role) (exit $($bot.Code))" }
         $accounts[$r.Role] = [ordered]@{
             username = $r.Username
