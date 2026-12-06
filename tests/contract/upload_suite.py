@@ -323,8 +323,11 @@ class UploadSuite:
 
     def test_u7_moderator_approval_makes_the_file_live(self) -> None:
         name = f"P0-upload-a-u7-{uuid.uuid4().hex[:8]}.png"
+        # U7 goes live, so its bytes must be new on every run: a live duplicate makes the upload
+        # return a "duplicate" warning and nothing is queued. Random colour keeps the bytes unique.
+        rgb = tuple(uuid.uuid4().bytes[:3])
         queued_or_reply(lambda: self.api("autoconfirmed").upload(
-            name, self.png(rgb=(90, 90, 0)), "WB-14 U7"))
+            name, self.png(rgb=rgb), "WB-14 U7"))
         rows = self.queued(FILE_NS, name, "upload")
         with self.observed("U7", "moderator approval; file 200 from files_url") as box:
             self.assertEqual(len(rows), 1)
