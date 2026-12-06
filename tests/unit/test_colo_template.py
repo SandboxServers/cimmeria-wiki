@@ -204,6 +204,13 @@ class ColoTemplateTest(unittest.TestCase):
         self.assertEqual(_ip_literals(self.readme_text), [])
         self.assertIsNone(re.search(r"[A-Za-z_][A-Za-z0-9_]*=\S", self.readme_text))
 
+    def test_t12_web_joins_external_edge_network_named_by_env(self) -> None:
+        # Caddy reaches web over the external edge network; the name comes from an env reference.
+        edge = self.colo["networks"]["edge"]
+        self.assertIs(edge.get("external"), True)
+        self.assertRegex(str(edge.get("name")), REF_RE)
+        self.assertIn("edge", self.colo["services"]["web"]["networks"])
+
 
 if __name__ == "__main__":
     unittest.main()
