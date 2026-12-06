@@ -37,6 +37,7 @@ FLAGS = STATE / "flags"
 CHECKPOINTS = STATE / "checkpoints"
 DEPLOY_LOG = STATE / "logs" / "deploy.log"
 HOOKS = "/cimwiki/hooks"
+POST_UPDATE_LOCK = "/tmp/cimwiki-post-update.lock"
 RELEASE_PAGE = "MediaWiki:Cimwiki-release.json"
 CHECKPOINT_RE = re.compile(r"^\d{8}T\d{6}Z\.sql\.gz$")
 EVIDENCE_CHECK = "deploy-hooks"
@@ -132,8 +133,24 @@ class DeployHooksTest(ContractTest):
             time.sleep(3)
 
     def setUp(self) -> None:
+        # A post-update run from the entrypoint can still hold the lock. Wait until it is free so the
+        # deploy.log baseline and the flags are read after that run has finished writing.
+        self._wait_for_post_update_lock()
         for name in ("read-only", "deploy-mode"):
             (FLAGS / name).unlink(missing_ok=True)
+
+    def _wait_for_post_update_lock(self, timeout: float = 120) -> None:
+        deadline = time.monotonic() + timeout
+        cmd = _compose(self.stack.project, "exec", "-T", "web", "flock", "-n", POST_UPDATE_LOCK, "true")
+        while True:
+            try:
+                if _run(cmd, timeout=30).returncode == 0:
+                    return
+            except subprocess.TimeoutExpired:
+                pass
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"{POST_UPDATE_LOCK} still held after {timeout:.0f} s")
+            time.sleep(2)
 
     # helpers
 
