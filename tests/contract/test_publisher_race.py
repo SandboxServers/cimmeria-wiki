@@ -35,7 +35,7 @@ GUARD_DELAY_MS = 300
 GUARD_LOG = ROOT / "stack" / "state" / "logs" / "guard.log"
 GUARD_CODE = "cimwiki-publishguard-refused"  # the code a direct pub.edit raises
 GUARD_REFUSED = f"api:{GUARD_CODE}"  # the reason publish() reports for the same refusal
-NEW_PAGE_REFUSALS = {"base", "api:articleexists", GUARD_REFUSED}
+NEW_PAGE_REFUSALS = {"base", "api:articleexists", "api:edit-already-exists", GUARD_REFUSED}
 
 AB_BASE = "== A ==\nalpha one\n\n== B ==\nbeta one"
 AB_A_CHANGED = "== A ==\nalpha two\n\n== B ==\nbeta one"
