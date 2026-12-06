@@ -381,8 +381,10 @@ class DeployHooksTest(ContractTest):
     def test_numeric_forms_install_twice_adds_one_revision_each(self) -> None:
         # WB-19a step 5. The synthetic numeric-forms fixture is copied into this web container as its data export;
         # WB-19a step 5. The synthetic numeric-forms fixture is copied into this web container as its data export;
-        # tearDownClass recreates web from the stack default, which drops the copy. The first install writes one
-        # revision per record, and the second writes nothing and does not refuse.
+        # The copy lives in the container layer and would make the later tests' post-update refuse (the image
+        # label no longer matches the data file), so cleanup recreates web from the v2 image, which drops it.
+        # The first install writes one revision per record, and the second writes nothing and does not refuse.
+        self.addCleanup(self._start_web, self.image)
         fixture = ROOT / "tests" / "fixtures" / "release" / "numeric-forms.json"
         data = json.loads(fixture.read_text(encoding="utf-8"))
         digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
