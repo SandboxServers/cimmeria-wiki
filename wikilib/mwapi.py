@@ -30,23 +30,40 @@ class ApiError(Exception):
         self.data = data or {}
 
 
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    """Turns every HTTP redirect (301, 302, 303, 307, 308) into an ApiError instead of following it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ApiError("redirect-refused", f"HTTP {code} redirect was not followed")
+
+
 def sha256_text(text: str) -> str:
     """Return the hex sha256 of the UTF-8 bytes of text."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _header_text(text: str, what: str, forbid: str = "") -> str:
+    """Reject CR, LF and NUL (and any char in forbid) so a value cannot end a multipart header."""
+    if any(ch in text for ch in "\r\n\x00" + forbid):
+        raise ValueError(f"multipart {what} must not contain CR, LF, NUL or {forbid or 'control'} characters")
+    return text
 
 
 def _multipart(fields: dict, files: dict) -> tuple[bytes, str]:
     boundary = uuid.uuid4().hex
     parts: list[bytes] = []
     for key, value in fields.items():
+        name = _header_text(key, "field name", forbid='"')
         parts.append(
-            f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode("utf-8")
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode("utf-8")
         )
     for key, (filename, content) in files.items():
+        name = _header_text(key, "field name", forbid='"')
+        filename = _header_text(filename, "filename")
         ctype = mimetypes.guess_type(filename)[0] or "application/octet-stream"
         safe = filename.replace('"', "%22")
         head = (
-            f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"; filename="{safe}"\r\n'
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{safe}"\r\n'
             f"Content-Type: {ctype}\r\n\r\n"
         )
         parts.append(head.encode("utf-8") + content + b"\r\n")
@@ -65,6 +82,7 @@ class MwApi:
         self._opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
             urllib.request.HTTPCookieProcessor(self.cookies),
+            _RefuseRedirect(),
         )
 
     # Transport
@@ -116,16 +134,18 @@ class MwApi:
 
     def login(self, login: str, password: str) -> None:
         """Log in with a bot password (login is name@appid). Raises ApiError("login-failed")."""
-        token = self.get(action="query", meta="tokens", type="login")["query"]["tokens"]["logintoken"]
+        token = _reply_text(self.get(action="query", meta="tokens", type="login"),
+                            "query", "tokens", "logintoken")
         reply = self.post(action="login", lgname=login, lgpassword=password, lgtoken=token)
-        result = reply.get("login", {}).get("result")
+        login_reply = reply.get("login")
+        result = login_reply.get("result") if isinstance(login_reply, dict) else None
         if result != "Success":
             raise ApiError("login-failed", f"login result {result}")
 
     def token(self, kind: str = "csrf") -> str:
         """Return a fresh token of the given kind (csrf, patrol, ...)."""
-        tokens = self.get(action="query", meta="tokens", type=kind)["query"]["tokens"]
-        return str(tokens[f"{kind}token"])
+        reply = self.get(action="query", meta="tokens", type=kind)
+        return _reply_text(reply, "query", "tokens", f"{kind}token")
 
     # Pages
 
@@ -210,6 +230,18 @@ class MwApi:
         """Return the logevents list for one log type."""
         reply = self.get(action="query", list="logevents", letype=letype, **params)
         return list(reply["query"]["logevents"])
+
+
+def _reply_text(reply: dict, *path: str) -> str:
+    """Return the non-empty string at path in an API reply, or raise ApiError("bad-reply")."""
+    node: object = reply
+    for key in path:
+        if not isinstance(node, dict) or key not in node:
+            raise ApiError("bad-reply", f"reply has no {'/'.join(path)}")
+        node = node[key]
+    if not isinstance(node, str) or not node:
+        raise ApiError("bad-reply", f"{'/'.join(path)} is not a token string")
+    return node
 
 
 def _parse(raw: bytes) -> dict | None:
