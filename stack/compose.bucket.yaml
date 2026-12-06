@@ -1,0 +1,12 @@
+# WB-16 stack fix: Bucket's DB account. stack.ps1 adds this file only while the p1-bucket overlay is active.
+# The base compose.yaml is unchanged. The password is passed by variable name; its value lives in state/.env.
+services:
+  db:
+    environment:
+      CIMWIKI_BUCKET_DB_PASSWORD: ${CIMWIKI_BUCKET_DB_PASSWORD}
+    volumes:
+      - ./mariadb/bucket-account.sh:/cimwiki/bucket-account.sh:ro
+
+  web:
+    environment:
+      CIMWIKI_BUCKET_DB_PASSWORD: ${CIMWIKI_BUCKET_DB_PASSWORD}
