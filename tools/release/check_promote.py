@@ -5,7 +5,7 @@ promote. The checks: the manifest image digest equals the registry digest, and b
 sha256 digests (sha256: then 64 lowercase hex); the bundle, data and source-commit values in
 the manifest are non-empty strings and equal the image labels (a missing value on both sides
 is a problem, never a match); the needs-update-php label equals the manifest bool as "true"
-or "false".
+or "false"; with --repository, the manifest image.repository equals the target repository.
 
 WB-17 (CI promote) and release.ps1 promote both call this file. It owns the rules, not the
 registry access.
@@ -58,11 +58,19 @@ def _check_label(found: list[str], labels: dict, key: str, expected: object, wha
         found.append(f"label {key}: {labels.get(key)!r} != manifest {what} {expected!r}")
 
 
-def problems(manifest: dict, digest: str, labels: dict) -> list[str]:
-    """Return the promote problems for one manifest, registry digest and image labels."""
+def problems(manifest: dict, digest: str, labels: dict, repository: str | None = None) -> list[str]:
+    """Return the promote problems for one manifest, registry digest and image labels.
+
+    When repository is given (the reference promote pushes to), manifest image.repository must equal it.
+    """
     if not isinstance(manifest, dict):
         return ["manifest is not an object"]
     found: list[str] = []
+
+    if repository is not None:
+        manifest_repository = _get(manifest, "image", "repository")
+        if manifest_repository != repository:
+            found.append(f"repository: manifest image.repository {manifest_repository!r} != target repository {repository!r}")
 
     if not _is_digest(digest):
         found.append(f"digest: registry digest {digest!r} is not sha256:<64 lowercase hex>")
@@ -98,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--digest", required=True)
     parser.add_argument("--labels-json", required=True)
+    parser.add_argument("--repository", help="target repository; manifest image.repository must equal it")
     args = parser.parse_args(argv)
     try:
         manifest = _load_json(args.manifest)
@@ -108,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(labels, dict):
         print("check_promote status=fail reason=labels must be a JSON object")
         return 1
-    found = problems(manifest, args.digest, {str(k): v for k, v in labels.items()})
+    found = problems(manifest, args.digest, {str(k): v for k, v in labels.items()}, args.repository)
     for item in found:
         print(f"check_promote: {item}")
     status = "fail" if found else "pass"

@@ -272,7 +272,8 @@ function Invoke-Promote {
     $labelsPath = Join-Path $dir 'labels.json'
     Write-Utf8 $labelsPath (([string]$inspect.Out[0]).Trim() + "`n")
 
-    $checked = Invoke-Py @($CheckPath, '--manifest', $manifest, '--digest', $digest, '--labels-json', $labelsPath)
+    $target = "127.0.0.1:$port/$Repo"
+    $checked = Invoke-Py @($CheckPath, '--manifest', $manifest, '--digest', $digest, '--labels-json', $labelsPath, '--repository', $target)
     $checked.Out | Out-Host
     if ($checked.Code -ne 0) { throw "promote refused for ${Version}:check_promote found problems" }
 

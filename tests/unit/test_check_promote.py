@@ -118,6 +118,23 @@ class ProblemsTest(unittest.TestCase):
         found = checker.problems(_manifest(), DIGEST, labels)
         self.assertEqual(len(found), 1)
 
+    def test_repository_match_has_no_problem(self) -> None:
+        found = checker.problems(_manifest(), DIGEST, _labels(), repository="127.0.0.1:5000/cimwiki-release")
+        self.assertEqual(found, [])
+
+    def test_repository_mismatch_is_one_problem(self) -> None:
+        # The manifest names one registry; promote must target another.
+        found = checker.problems(_manifest(), DIGEST, _labels(), repository="127.0.0.1:6000/cimwiki-release")
+        self.assertEqual(len(found), 1)
+        self.assertIn("repository", found[0])
+
+    def test_repository_missing_from_manifest_is_a_problem(self) -> None:
+        manifest = _manifest()
+        del manifest["image"]["repository"]
+        found = checker.problems(manifest, DIGEST, _labels(), repository="127.0.0.1:5000/cimwiki-release")
+        self.assertEqual(len(found), 1)
+        self.assertIn("repository", found[0])
+
     def test_non_object_manifest_is_a_problem(self) -> None:
         self.assertEqual(len(checker.problems([], DIGEST, _labels())), 1)
 
@@ -193,6 +210,19 @@ class CliTest(unittest.TestCase):
         code, out = self._run(_manifest(), DIGEST, _labels())
         self.assertEqual(code, 0)
         self.assertIn("check_promote status=pass problems=0", out)
+
+    def test_cli_repository_mismatch_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "m.json").write_text(json.dumps(_manifest()), encoding="utf-8")
+            (root / "l.json").write_text(json.dumps(_labels()), encoding="utf-8")
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                code = checker.main(["--manifest", str(root / "m.json"), "--digest", DIGEST,
+                                     "--labels-json", str(root / "l.json"),
+                                     "--repository", "127.0.0.1:6000/cimwiki-release"])
+        self.assertEqual(code, 1)
+        self.assertIn("check_promote status=fail problems=1", buffer.getvalue())
 
     def test_cli_fails_with_one_listed_problem(self) -> None:
         labels = _labels()
