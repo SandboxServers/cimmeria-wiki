@@ -160,8 +160,11 @@ class DeployDrillsBStaticTest(unittest.TestCase):
 
     def test_b_module_names_the_d2_to_d4_drills(self) -> None:
         cls = self.module.DeployDrillsBTest
-        for name in ("test_d2_failed_pre_update", "test_d3_failed_post_update", "test_d4_rollback"):
+        for name in ("test_d2_failed_pre_update", "test_d3_failed_post_update", "test_a_d4_rollback"):
             self.assertTrue(callable(getattr(cls, name, None)), name)
+        # unittest runs methods in name order; D4 must come first so it sees D1's pre-v2 checkpoint.
+        methods = sorted(n for n in dir(cls) if n.startswith("test_"))
+        self.assertEqual(methods[0], "test_a_d4_rollback")
 
     def test_b_helpers_exist_in_the_support_module(self) -> None:
         for name in ("ensure_web", "db_down", "db_up", "hook_mode", "partial_checkpoints", "checkpoint_has_probe",

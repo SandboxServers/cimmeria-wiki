@@ -6,7 +6,12 @@ active. setUpClass builds v1 and v2 (setup step 1) and raises when the stack is 
 each drill brings web to its own starting point with sup.ensure_web, which promotes and runs one pass only when
 web runs another digest. Each drill writes one evidence record to evidence/p0 ("prototype; does not satisfy gate 6").
 
-Order and preconditions. unittest runs the drills alphabetically (D2, D3, D4), and each one prepares its own state:
+Order and preconditions. unittest runs the drills alphabetically. D4 is named test_a_d4_rollback so it runs first in
+this module, straight after D1 (test_deploy_drills.py, run before this file): its pre-v2 checkpoint is the one D1's
+pass wrote. Each later pass prunes the oldest checkpoint (pre-update.sh keeps KEEP=3), so by D2 or D3 the pre-v2
+dump is gone, and no checkpoint can be made without a v1-schema database (db_query is read-only). When D1 has not
+run in the same stack run, D4 records fail with the observation "a complete pre-v2 checkpoint exists to restore".
+D2 and D3 prepare their own state:
 - D2 failed pre-update. Starts with web on v1. The 75 arm stops the db service (the fault: pre-update's runJobs
   step cannot reach the database, so it exits 75), promotes v2 and runs one pass, then starts db again in a
   finally block. Its non-75 arm is informational: it chmods the pre-update hook to 000 inside web (exec fails, so
@@ -143,11 +148,15 @@ class DeployDrillsBTest(ContractTest):
             run_id = (sup.read_flag("deploy-run") or "").strip()
             self._check("deploy-mode stays set and carries this run's id", True,
                         bool(flag and run_id and flag.strip().endswith(f"run={run_id}")))
-            self._check("deploy.log has one post-update FAILED line", 1,
-                        sum("post-update FAILED" in line for line in lines))
-            # The new container also logs its start and a restart during the hold (entrypoint.sh), so the
-            # line count is recorded, not asserted; the Issue's "one line" is the FAILED line.
-            notes += f" New deploy.log lines after the tampered start: {len(lines)}."
+            failed_lines = sum("post-update FAILED" in line for line in lines)
+            self._check("deploy.log has at least one post-update FAILED line", True, failed_lines >= 1)
+            # Issue expectation kept as an observation. It fails when the hook writes more than one line for one
+            # failure: post-update.sh runs once from entrypoint.sh (background, every start) and once from the
+            # Watchtower post-update label, and each run that fails appends its own line. Finding, not a test bug.
+            self._check("deploy.log has one post-update FAILED line (Issue expectation)", 1, failed_lines)
+            notes += (f" post-update FAILED lines for this failure: {failed_lines} (finding: one line expected;"
+                      f" post-update.sh runs from entrypoint.sh and from the Watchtower label). New deploy.log"
+                      f" lines after the tampered start: {len(lines)}.")
             self._check("sync-bot wrote no page (release page revision unchanged)", release_rev,
                         self.api("sysop").latest(sup.RELEASE_PAGE)[0])
             added = sorted(sup.checkpoints() - before)
@@ -173,7 +182,8 @@ class DeployDrillsBTest(ContractTest):
 
     # D4
 
-    def test_d4_rollback(self) -> None:
+    def test_a_d4_rollback(self) -> None:
+        """D4 runs first in this module (see the docstring): it needs D1's pre-v2 checkpoint."""
         noticed: bool | None = None
         notes = "D4 rollback: promote v1 on the D1 state, one pass, then restore the pre-v2 checkpoint."
         try:
