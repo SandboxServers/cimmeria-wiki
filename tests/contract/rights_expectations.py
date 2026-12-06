@@ -67,6 +67,18 @@ OVERLAY_FENCE: dict[str, dict[str, frozenset[int]]] = {
 OVERLAY_NAMESPACES: dict[str, frozenset[int]] = {
     "p1-bucket": frozenset({9592}),
 }
+# p1-bucket (overlays/p1-bucket.php): Bucket schema namespace 9592 needs editbucket, granted to
+# sysop and sync-bot only, and its pages cannot be moved (MediaWiki refuses the move from the
+# namespace, immobile-source-namespace, for every role). Both are stated here as policy.
+OVERLAY_PROTECTION: dict[str, dict[int, str]] = {
+    "p1-bucket": {9592: "editbucket"},
+}
+OVERLAY_GRANTS: dict[str, dict[str, frozenset[str]]] = {
+    "p1-bucket": {"sysop": frozenset({"editbucket"}), "sync-bot": frozenset({"editbucket"})},
+}
+OVERLAY_IMMOBILE: dict[str, frozenset[int]] = {
+    "p1-bucket": frozenset({9592}),
+}
 
 # D-WB7 deploy mode clears edit, createpage, createtalk, upload, reupload and move for the
 # '*', user, autoconfirmed, trusted, moderator, sysop, ai-agent and feedback-bot groups.
@@ -142,19 +154,36 @@ def _check(role: str, op: str) -> None:
         raise ValueError(f"unknown op: {op}")
 
 
-def _protection_ok(role: str, ns: int) -> bool:
-    right = PROTECTION.get(ns)
-    return right is None or right in REQUIRED_RIGHTS[role]
+def _overlay_map(table: dict, overlays: Iterable[str]) -> dict:
+    """Merge the per-overlay entries of table for the active overlays (sets are unioned)."""
+    merged: dict = {}
+    for name in sorted(set(overlays)):
+        for key, value in table.get(name, {}).items():
+            merged[key] = (merged.get(key, frozenset()) | value
+                           if isinstance(value, frozenset) else value)
+    return merged
 
 
-def core_allowed(role: str, ns: int, op: str) -> bool:
+def _protection_ok(role: str, ns: int, overlays: Iterable[str] = ()) -> bool:
+    right = _overlay_map(OVERLAY_PROTECTION, overlays).get(ns, PROTECTION.get(ns))
+    if right is None:
+        return True
+    granted = set(REQUIRED_RIGHTS[role]) | set(_overlay_map(OVERLAY_GRANTS, overlays).get(role, ()))
+    return right in granted
+
+
+def core_allowed(role: str, ns: int, op: str, overlays: Iterable[str] = ()) -> bool:
     """Core rights and namespace protection alone, with the fence off (the core-only variant)."""
     _check(role, op)
+    overlays = tuple(overlays)
     if op == "upload":
         return ns == UPLOAD_NAMESPACE and role not in UPLOAD_REVOKED
     if op == "move" and role in MOVE_REVOKED:
         return False
-    return _protection_ok(role, ns)
+    immobile = frozenset().union(*(OVERLAY_IMMOBILE.get(name, frozenset()) for name in overlays))
+    if op == "move" and ns in immobile:
+        return False
+    return _protection_ok(role, ns, overlays)
 
 
 def fence_allows(role: str, ns: int, overlays: Iterable[str] = ()) -> bool:
@@ -170,7 +199,7 @@ def expected(role: str, ns: int, op: str, overlays: Iterable[str] = ()) -> bool:
     The fence applies unless FENCE_OFF_OVERLAY is among overlays.
     """
     overlays = tuple(overlays)
-    if not core_allowed(role, ns, op):
+    if not core_allowed(role, ns, op, overlays):
         return False
     if FENCE_OFF_OVERLAY in overlays:
         return True
