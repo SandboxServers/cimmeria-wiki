@@ -1,10 +1,11 @@
 """Script-only publisher for agent output (WB-11, contract C8, owner decision 2026-12-05).
 
-publish() is the only path from agent output to the wiki. It has no approval step: no approval
-record, no signature, no human or CI approval hash. It saves exactly the normalized text it is
+publish() is the only path from agent output to the wiki. It has no sign-off step: no sign-off
+record, no signature, no human or CI sign-off hash. It saves exactly the normalized text it is
 given, and it refuses the save when the page changed after base_revid (the stale-base guard).
-The SHA-256 in the edit summary is the publisher's own hash of the text it sent. It is not an
-approval. expected_sha256 is an optional integrity check of the file the caller hands over.
+The SHA-256 in the edit summary is the publisher's own hash of the text it sent. It is not a
+sign-off. expected_sha256, when given, is an unsigned integrity check of the file the caller
+hands over.
 
 Order of checks: decode and normalize, pst, hash, retry scan, base, before_save, edit, verify.
 

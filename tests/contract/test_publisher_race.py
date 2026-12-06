@@ -63,12 +63,15 @@ def _merge_answer(entries: list[dict], merged_sha: str, sent_sha: str) -> str:
     return "other"
 
 
-def _which(stored: str, merged: str, sent: str) -> str:
-    """Which text the page holds after a save: the merged text, the sent text, or other."""
+def _which(stored: str, merged: str, sent: str, human: str) -> str:
+    """Which text the page holds after a save: the merged text, the sent text, the human text
+    or other."""
     if stored == merged:
         return "merged"
     if normalize(stored) == normalize(sent):
         return "sent"
+    if normalize(stored) == normalize(human):
+        return "human"
     return "other"
 
 
@@ -163,26 +166,16 @@ class PublisherRaceTests(ContractTest):
         merged = self.api("sysop").latest(control)[1] or ""
         return merged, self._guard_entries(start, control)
 
-    def _publisher_merge(self) -> tuple[str, list[dict], str]:
-        """Control B: ai-agent saves A with a valid tag for A and no baserevid, so MediaWiki may
-        merge it with the B change. Returns (outcome, guard.log lines for the control title, the
-        stored text afterwards)."""
-        control, control_base = self._seed(AB_BASE)
-        self.api("autoconfirmed").edit(control, AB_B_CHANGED, SUMMARY)
-        tag = f"[cimwiki-publish sha256={sha256_text(normalize(AB_A_CHANGED))} base={control_base}]"
-        start = self._log_size()
-        outcome = self._refusal(lambda: self.api("publisher").edit(
-            control, normalize(AB_A_CHANGED), f"{SUMMARY} {tag}"))
-        entries = self._guard_entries(start, control)
-        return outcome, entries, self.api("sysop").latest(control)[1] or ""
-
     def test_nonoverlapping_human_edit_is_refused(self) -> None:
+        # The control first: a trusted save with baserevid gives the merged text M that MediaWiki
+        # produces for the same A and B changes. The guard is not called on this path.
         title, base = self._seed(AB_BASE)
         merged, trusted_entries = self._trusted_merge()
         control_ok = "alpha two" in merged and "beta two" in merged
-        merge_outcome, merge_entries, merge_stored = self._publisher_merge()
+        merged_sha = sha256_text(merged)
         sent_sha = sha256_text(normalize(AB_A_CHANGED))
-        # Race: the publisher saves A changed while autoconfirmed changes B in before_save.
+        # Race: the publisher saves A changed with baserevid=base while autoconfirmed changes B in
+        # before_save. MediaWiki merges A and B (the merge path), then the guard sees the merge.
         artifact = self._artifact(AB_A_CHANGED)
         human = {}
 
@@ -190,11 +183,16 @@ class PublisherRaceTests(ContractTest):
             self.api("autoconfirmed").edit(title, AB_B_CHANGED, SUMMARY)
             human["revid"] = self._revid(title)
 
+        start = self._log_size()
         refused = self._refusal(lambda: publish(
             self.api("publisher"), title, artifact, base, summary=SUMMARY, before_save=human_edit))
-        answer = _merge_answer(merge_entries, sha256_text(merged), sent_sha)
+        race_entries = self._guard_entries(start, title)
+        answer = _merge_answer(race_entries, merged_sha, sent_sha)
+        stored = self.api("sysop").latest(title)[1] or ""
+        stored_which = _which(stored, merged, sent_sha, normalize(AB_B_CHANGED))
         pubs = self._publisher_revs(title, base)
-        latest_text = self.api("sysop").latest(title)[1] or ""
+        latest_text = stored
+        merge_text = "both-changed" if normalize(merged) == normalize(AB_BOTH_CHANGED) else "other"
         observations = [
             _obs("publish-refused", "refuse", "refuse" if refused.startswith("refuse") else "allow"),
             _obs("publisher-revisions-after-base", 0, len(pubs)),
@@ -206,20 +204,23 @@ class PublisherRaceTests(ContractTest):
         ]
         result = "pass" if all(item["ok"] for item in observations) else "fail"
         self.record("p0", "publisher-race-nonoverlapping", result, observations, self._notes(
-            f"publish refusal {refused}; guard answer on the control title {answer} "
-            f"(ai-agent save without baserevid, outcome {merge_outcome}, stored text "
-            f"{_which(merge_stored, merged, sent_sha)}); trusted control guard lines "
-            f"{len(trusted_entries)}; sent {sent_sha}; trusted merged {sha256_text(merged)}"))
+            f"publish refusal {refused}; guard answer on the race title {answer}; guard lines for "
+            f"the race title {len(race_entries)}; stored text after the refusal {stored_which}; "
+            f"sent {sent_sha}; trusted merged {merged_sha}"))
         self.record("p0", "publish-guard-merge-path", "finding", [
+            _obs("trusted-merge-text", "both-changed", merge_text),
             _obs("trusted-guard-lines", 0, len(trusted_entries)),
-            _obs("ai-agent-guard-answer", "pre-merge or post-merge", answer,
+            _obs("race-guard-lines", 1, len(race_entries)),
+            _obs("race-guard-answer", "pre-merge or post-merge", answer,
                  ok=answer in DEFINITE_ANSWERS),
-            _obs("ai-agent-stored-text", "observation", _which(merge_stored, merged, sent_sha), ok=True),
+            _obs("race-stored-text", "human", stored_which),
         ], self._notes(
-            "F4 measured on a control page: trusted (guard not called: it returns early for "
-            f"non-ai-agent users) and ai-agent without baserevid. Answer {answer}; ai-agent outcome "
-            f"{merge_outcome}; guard lines for the control title {len(merge_entries)}; the race "
-            "title is not read for F4."))
+            "F4 measured on the race title in case 1: publisher save with baserevid=base while an "
+            "autoconfirmed B change landed in before_save, so MediaWiki merged A and B. The answer "
+            "compares the received_sha256 of the race title's guard.log line with sha256 of the "
+            "trusted control merge text M (post-merge) and with sha256 of the sent text (pre-merge). "
+            f"Answer {answer}; the publish was {refused}; stored text {stored_which}. The trusted "
+            "control (guard not called: it returns early for non-ai-agent users) supplies M."))
 
     # cases 2 and 3: two publishers at once, same account
 
