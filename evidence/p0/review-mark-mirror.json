@@ -1,0 +1,105 @@
+{
+  "check": "review-mark-mirror",
+  "check_commit": "b48f597482f6ac5b5bbb13fc334ab80d26234a26",
+  "notes": "WB-13 revision-bound review mark; prototype result, not a launch gate; marks need a patrol inside $wgRCMaxAge; case 6 dropped because $wgLogAutopatrol wrote no autopatrol log entry",
+  "observations": [
+    {
+      "actual": "reviewed=False mark_rev=200",
+      "expected": "is_reviewed false, mark still on rev 200",
+      "name": "case 10 restored text is not reviewed",
+      "ok": true
+    },
+    {
+      "actual": "marks=1 rev_match=True hash_match=True role=moderator reviewed=True",
+      "expected": "one mark for rev 204, role moderator, is_reviewed true",
+      "name": "case 11 AI edit reviewed by a human gets mark",
+      "ok": true
+    },
+    {
+      "actual": "skipped=namespace marks=0 review_written=False",
+      "expected": "skip namespace, no Review write",
+      "name": "case 12 Agent namespace gets no mark",
+      "ok": true
+    },
+    {
+      "actual": "first=1 second=0 skipped=unchanged same_revision=True",
+      "expected": "first run one mark, second run no Review revision",
+      "name": "case 13 rerun writes nothing",
+      "ok": true
+    },
+    {
+      "actual": "marks=1 rev_match=True hash_match=True role=moderator reviewed=True",
+      "expected": "one mark for rev 209, role moderator, is_reviewed true",
+      "name": "case 1 moderator patrol gives mark",
+      "ok": true
+    },
+    {
+      "actual": "marks=1 rev_match=True hash_match=True role=sysop reviewed=True",
+      "expected": "one mark for rev 211, role sysop, is_reviewed true",
+      "name": "case 2 sysop patrol gives mark",
+      "ok": true
+    },
+    {
+      "actual": "skipped=group marks=0 review_written=False",
+      "expected": "skip group, no Review write",
+      "name": "case 3 trusted patrol gives no mark",
+      "ok": true
+    },
+    {
+      "actual": "skipped=not-current marks=0 review_written=False",
+      "expected": "skip not-current, no Review write",
+      "name": "case 4 old revision patrol gives no mark",
+      "ok": true
+    },
+    {
+      "actual": "reviewed=False marks=0 skipped=not-current unchanged=True",
+      "expected": "is_reviewed false, no write, Review revision unchanged",
+      "name": "case 5 later edit makes mark stale",
+      "ok": true
+    },
+    {
+      "actual": "sysop:refused moderator:refused import-bot:refused sync-bot:refused autoconfirmed:refused publish=published untagged=refused:cimwiki-publishguard-refused",
+      "expected": "every other role refused, publish() published, untagged edit refused",
+      "name": "case 7 only publisher writes Review",
+      "ok": true
+    },
+    {
+      "actual": "cimwiki-ai",
+      "expected": "cimwiki-ai",
+      "name": "case 8 mark revision tagged",
+      "ok": true
+    },
+    {
+      "actual": "chained=True new_revid_differs=True",
+      "expected": "chained to previous",
+      "name": "case 9 one new Review revision based on previous",
+      "ok": true
+    },
+    {
+      "actual": "marks=1 rev_match=True hash_match=True role=moderator reviewed=True",
+      "expected": "one mark for rev 224, role moderator, is_reviewed true",
+      "name": "case 9 re-review gives new mark",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T17:30:20Z",
+  "result": "pass",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:572fec7ab76085fa64ef4ebc59d335dbbfa420d142174c8217a0ed8063c76c21",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb13:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": []
+  },
+  "tier": "p0"
+}
