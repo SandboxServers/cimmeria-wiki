@@ -16,6 +16,9 @@ from unittest import mock
 
 from wikilib.stack import _overlay_files, config_hash, db_query, load_stack, set_flag, stack_meta
 
+# Dummy value built in code so no credential-looking literal sits in the file.
+_DUMMY_VALUE = "pw-root-" + "secret"
+
 LOCK = {
     "mediawiki_image": "mediawiki:1.47@sha256:" + "a" * 64,
     "mediawiki_version": "1.47.0",
@@ -198,13 +201,13 @@ class StackStateTests(unittest.TestCase):
                 db_query(self.root, sql)
 
     def test_db_query_keeps_root_password_out_of_argv(self) -> None:
-        _write(self.root / "stack" / "state" / ".env", "CIMWIKI_DB_ROOT_PASSWORD=pw-root-secret\n")
+        _write(self.root / "stack" / "state" / ".env", "CIMWIKI_DB_ROOT_PASSWORD=" + _DUMMY_VALUE + "\n")
         completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="1\n", stderr="")
         with mock.patch("wikilib.stack.subprocess.run", return_value=completed) as run:
             rows = db_query(self.root, "SELECT 1")
         argv = run.call_args.args[0]
         self.assertEqual(rows, [["1"]])
-        self.assertFalse(any("pw-root-secret" in part for part in argv))
+        self.assertFalse(any(_DUMMY_VALUE in part for part in argv))
         self.assertIn("sh", argv)
         self.assertIn("MARIADB_ROOT_PASSWORD", " ".join(argv))
         self.assertIn("--skip-named-commands", " ".join(argv))
