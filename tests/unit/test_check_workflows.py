@@ -1,0 +1,78 @@
+"""Workflow policy check: the real folder passes, and each rule breaks alone."""
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+REAL_DIR = ROOT / ".github" / "workflows"
+sys.path.insert(0, str(ROOT / "tools" / "ci"))
+
+from check_workflows import problems  # noqa: E402
+
+
+class WorkflowPolicy(unittest.TestCase):
+    def mutate(self, name, old, new):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "workflows"
+            shutil.copytree(REAL_DIR, target)
+            path = target / name
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(text.count(old), 1, f"fixture text not unique in {name}")
+            path.write_text(text.replace(old, new, 1), encoding="utf-8")
+            return problems(target)
+
+    def test_real_folder_has_no_problems(self):
+        self.assertEqual(problems(REAL_DIR), [])
+
+    def test_pull_request_target_is_rejected(self):
+        found = self.mutate("ci.yml", "  pull_request:\n",
+                            "  pull_request:\n  pull_request_target:\n")
+        self.assertEqual(len(found), 1, found)
+
+    def test_self_hosted_runner_is_rejected(self):
+        found = self.mutate("ci.yml", "runs-on: ubuntu-latest", "runs-on: self-hosted")
+        self.assertEqual(len(found), 1, found)
+
+    def test_unpinned_action_is_rejected(self):
+        found = self.mutate("ci.yml",
+                            "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+                            "actions/checkout@v4")
+        self.assertEqual(len(found), 1, found)
+
+    def test_id_token_outside_release_is_rejected(self):
+        found = self.mutate("ci.yml", "      contents: read\n    runs-on: ubuntu-latest",
+                            "      contents: read\n      id-token: write\n    runs-on: ubuntu-latest")
+        self.assertEqual(len(found), 1, found)
+
+    def test_missing_top_level_permissions_is_rejected(self):
+        found = self.mutate("ci.yml", "permissions: {}\n", "")
+        self.assertEqual(len(found), 1, found)
+
+    def test_packages_write_outside_image_is_rejected(self):
+        found = self.mutate("ci.yml", "      contents: read\n    runs-on: ubuntu-latest",
+                            "      contents: read\n      packages: write\n    runs-on: ubuntu-latest")
+        self.assertEqual(len(found), 1, found)
+
+    def test_secret_outside_allowlist_is_rejected(self):
+        found = self.mutate("ci.yml", "        run: python -m pip install -r requirements-dev.txt",
+                            "        env:\n          TOKEN: ${{ secrets.FOO }}\n"
+                            "        run: python -m pip install -r requirements-dev.txt")
+        self.assertEqual(len(found), 1, found)
+
+    def test_id_token_with_contents_write_in_one_job_is_rejected(self):
+        # Grants contents: write to the manifest job, which already holds id-token: write.
+        found = self.mutate("release.yml", "      contents: read\n      packages: read",
+                            "      contents: write\n      packages: read")
+        self.assertEqual(found, [
+            "release.yml: job manifest combines id-token: write with contents: write"])
+
+    def test_push_trigger_on_image_is_rejected(self):
+        found = self.mutate("image.yml", "on:\n  workflow_dispatch:\n",
+                            "on:\n  workflow_dispatch:\n  push:\n")
+        self.assertEqual(len(found), 1, found)
+
+
+if __name__ == "__main__":
+    unittest.main()

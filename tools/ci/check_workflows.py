@@ -1,0 +1,126 @@
+"""Workflow policy check for .github/workflows (WB-06).
+
+Modelled on Cimmeria's tools/launcher-release/test_workflow_policy.py.
+Run as `python tools/ci/check_workflows.py [workflow_dir]`; exits 1 and
+lists every problem when the policy is broken.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+# While the wiki stack is a P0 prototype, image.yml must not have a push trigger.
+PROTOTYPE = True
+PIN = re.compile(r"^[0-9a-f]{40}$")
+# Deliberately scans the raw text, comments included, not the parsed tree: a
+# secret named in a comment is still a leak risk and should be reviewed.
+SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
+ALLOWED_SECRETS = {"GITHUB_TOKEN"}
+DEFAULT_DIR = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+
+
+def _pairs(node):
+    """Yield every (key, value) pair in a parsed YAML tree, depth first."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield key, value
+            yield from _pairs(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _pairs(item)
+
+
+def _triggers(data):
+    on = data.get("on", data.get(True))
+    if isinstance(on, str):
+        return {on: None}
+    if isinstance(on, list):
+        return {key: None for key in on}
+    if isinstance(on, dict):
+        return on
+    return {}
+
+
+def _grants(permissions, scope):
+    if permissions == "write-all":
+        return True
+    return isinstance(permissions, dict) and permissions.get(scope) == "write"
+
+
+def _jobs(data):
+    """Yield (job name, job mapping) for every job in a parsed workflow."""
+    jobs = data.get("jobs")
+    if isinstance(jobs, dict):
+        for name, job in jobs.items():
+            if isinstance(job, dict):
+                yield name, job
+
+
+def _check_file(path: Path) -> list[str]:
+    name = path.name
+    text = path.read_text(encoding="utf-8")
+    data = yaml.safe_load(text)
+    if not isinstance(data, dict):
+        return [f"{name}: workflow is not a mapping"]
+    found = []
+
+    if "permissions" not in data:
+        found.append(f"{name}: top-level permissions key is missing")
+
+    triggers = _triggers(data)
+    if "pull_request_target" in triggers:
+        found.append(f"{name}: pull_request_target trigger is forbidden")
+    if name == "image.yml" and PROTOTYPE and "push" in triggers:
+        found.append(f"{name}: push trigger is forbidden while the prototype is on")
+
+    pairs = list(_pairs(data))
+    for key, value in pairs:
+        if key == "runs-on" and "self-hosted" in str(value):
+            found.append(f"{name}: runs-on uses self-hosted runners")
+        if key == "uses" and isinstance(value, str) and not value.startswith("./"):
+            ref = value.rpartition("@")[2] if "@" in value else ""
+            if not PIN.match(ref):
+                found.append(f"{name}: uses {value} is not pinned to a 40-hex commit SHA")
+
+    for key, value in pairs:
+        if key != "permissions":
+            continue
+        if _grants(value, "id-token") and name != "release.yml":
+            found.append(f"{name}: id-token: write is only allowed in release.yml")
+        if _grants(value, "packages") and name != "image.yml":
+            found.append(f"{name}: packages: write is only allowed in image.yml")
+
+    for job_name, job in _jobs(data):
+        # A job without its own permissions key inherits the top-level ones.
+        granted = job.get("permissions", data.get("permissions"))
+        if _grants(granted, "id-token") and _grants(granted, "contents"):
+            found.append(f"{name}: job {job_name} combines id-token: write with contents: write")
+
+    for secret in SECRET.findall(text):
+        if secret not in ALLOWED_SECRETS:
+            found.append(f"{name}: references secrets.{secret}, only GITHUB_TOKEN is allowed")
+    return found
+
+
+def problems(workflow_dir: Path) -> list[str]:
+    """Return one message per policy violation in the workflow folder."""
+    found: list[str] = []
+    files = sorted(p for p in workflow_dir.iterdir() if p.suffix in (".yml", ".yaml"))
+    for path in files:
+        found.extend(_check_file(path))
+    return found
+
+
+def main(argv: list[str]) -> int:
+    workflow_dir = Path(argv[1]) if len(argv) > 1 else DEFAULT_DIR
+    found = problems(workflow_dir)
+    for line in found:
+        print(line)
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

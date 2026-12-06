@@ -1,0 +1,126 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the signed manifest to"
+        required: true
+        type: string
+      image_digest:
+        description: "Image digest from the image workflow run, sha256:<64 hex>"
+        required: true
+        type: string
+      mediawiki_version:
+        description: "MediaWiki version shipped in the image"
+        required: true
+        type: string
+      extensions:
+        description: 'JSON object of extension name to 40-hex commit, e.g. {"Name":"<commit>"}'
+        required: true
+        type: string
+      bundle:
+        description: 'JSON object {"sha256": "<64 hex>", "path": "<path>"} for the bundle'
+        required: true
+        type: string
+      data_export:
+        description: 'JSON object {"version": "<str>", "sha256": "<64 hex>", "path": "<path>"}'
+        required: true
+        type: string
+      needs_update_php:
+        description: "Whether this release needs update.php run after deploy"
+        required: true
+        type: boolean
+
+permissions: {}
+
+jobs:
+  # Holds id-token: write (keyless signing). Never holds contents: write.
+  manifest:
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require main
+        env:
+          GIT_REF: ${{ github.ref }}
+        run: |
+          if [ "$GIT_REF" != "refs/heads/main" ]; then
+            echo "::error::release runs from main only (ref: $GIT_REF)" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install dev requirements
+        run: python -m pip install -r requirements-dev.txt
+      - name: Build manifest
+        # Fields follow contract C6 (cimwiki-release/1) and WB-08's CLI: --out
+        # writes canonical bytes, no signing here. Context values come from the
+        # run; image digest, MediaWiki version, extensions, bundle and data export
+        # are required dispatch inputs because no earlier step produces them.
+        env:
+          PYTHONPATH: .
+          RELEASE_TAG: ${{ inputs.tag }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          IMAGE_DIGEST: ${{ inputs.image_digest }}
+          MEDIAWIKI_VERSION: ${{ inputs.mediawiki_version }}
+          EXTENSIONS_JSON: ${{ inputs.extensions }}
+          BUNDLE_JSON: ${{ inputs.bundle }}
+          DATA_EXPORT_JSON: ${{ inputs.data_export }}
+          NEEDS_UPDATE_PHP: ${{ inputs.needs_update_php }}
+        run: |
+          image=$(jq -cn --arg r "ghcr.io/${GITHUB_REPOSITORY,,}" --arg d "$IMAGE_DIGEST" \
+            '{repository: $r, digest: $d}')
+          python -m wikilib.manifest build --out manifest.json \
+            --field "release=$RELEASE_TAG" \
+            --field "created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --field "source_commit=$SOURCE_COMMIT" \
+            --field "image=$image" \
+            --field "mediawiki=$MEDIAWIKI_VERSION" \
+            --field "extensions=$EXTENSIONS_JSON" \
+            --field "bundle=$BUNDLE_JSON" \
+            --field "data_export=$DATA_EXPORT_JSON" \
+            --field "needs_update_php=$NEEDS_UPDATE_PHP"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign manifest (keyless)
+        run: cosign sign-blob --yes --bundle manifest.json.bundle manifest.json
+      - name: Save signed manifest for the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-manifest
+          path: |
+            manifest.json
+            manifest.json.bundle
+          if-no-files-found: error
+
+  # Holds contents: write (release assets) only. No id-token, no checkout.
+  publish:
+    needs: manifest
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require main
+        env:
+          GIT_REF: ${{ github.ref }}
+        run: |
+          if [ "$GIT_REF" != "refs/heads/main" ]; then
+            echo "::error::release runs from main only (ref: $GIT_REF)" >&2
+            exit 1
+          fi
+      - name: Fetch signed manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-manifest
+      - name: Upload signed manifest as release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.inputs.tag }}
+        run: gh release upload "$TAG" manifest.json manifest.json.bundle --clobber
