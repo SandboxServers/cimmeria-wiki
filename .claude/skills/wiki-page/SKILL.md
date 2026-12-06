@@ -12,7 +12,7 @@ Status: stub, filled by the campaign that builds W3.
 3. The page-enricher adds the enrichment pass; it adds no claim without a citation.
 4. The fact-checker and the style-reviewer run in parallel; a fix verdict sends the notes to a fresh page-drafter, at most three passes.
 5. Visual QA runs as a script on the review wiki.
-6. Reviewers approve the artifact by its SHA-256, the page and its base revision.
+6. Reviewers record the artifact's SHA-256, the page and its base revision. The pipeline may pass that SHA-256 to the publisher as an optional expected hash; it is not an approval.
 7. The publisher script publishes exactly that content with the base revision; nothing else publishes.
 
 Dossier: harness-design.md section 4 (content pipeline) and section 5 (live wiki powers).
