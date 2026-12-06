@@ -17,7 +17,6 @@ __pycache__/
 stack/state/
 stack/vendor/
 deploy/colo/state/
-deploy/colo/LocalSettings.php
 
 # OS noise
 Thumbs.db
