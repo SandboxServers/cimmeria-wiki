@@ -255,9 +255,11 @@ class UploadSuite:
 
     def test_u3_autoconfirmed_new_upload_is_queued(self) -> None:
         name = f"P0-upload-a-u3-{uuid.uuid4().hex[:8]}.png"
+        # Random colour per run, as U7: a leftover live upload with the same bytes would collide.
+        rgb = tuple(uuid.uuid4().bytes[:3])
         with self.observed("U3", "no imageinfo; one upload row in moderation") as box:
             queued_or_reply(lambda: self.api("autoconfirmed").upload(
-                name, self.png(rgb=(200, 0, 0)), "WB-14 U3"))
+                name, self.png(rgb=rgb), "WB-14 U3"))
             live = self.imageinfo(name)
             rows = self.queued(FILE_NS, name, "upload")
             box["actual"] = f"imageinfo={'present' if live else 'absent'}, upload rows={len(rows)}"
@@ -266,11 +268,14 @@ class UploadSuite:
 
     def test_u4_autoconfirmed_reupload_over_trusted_file_is_queued(self) -> None:
         name = f"P0-upload-a-u4-{uuid.uuid4().hex[:8]}.png"
-        self.upload_as("trusted", name, (255, 0, 0))
+        # Random colours per run, as U7: the live and the queued bytes must both be new on each run.
+        live_rgb = tuple(uuid.uuid4().bytes[:3])
+        queued_rgb = tuple(uuid.uuid4().bytes[:3])
+        self.upload_as("trusted", name, live_rgb)
         before = self.live_sha1(name)
         with self.observed("U4", "re-upload queued; live SHA-1 unchanged") as box:
             queued_or_reply(lambda: self.api("autoconfirmed").upload(
-                name, self.png(rgb=(0, 0, 255)), "WB-14 U4", ignorewarnings=True))
+                name, self.png(rgb=queued_rgb), "WB-14 U4", ignorewarnings=True))
             after = self.live_sha1(name)
             rows = self.queued(FILE_NS, name, "upload")
             box["actual"] = f"sha1 before={before}, after={after}, upload rows={len(rows)}"
@@ -283,13 +288,18 @@ class UploadSuite:
         # and then replaced again by a queued autoconfirmed upload.
         new_name = f"P0-upload-a-u5-{uuid.uuid4().hex[:8]}.png"
         replaced = f"P0-upload-a-u5r-{uuid.uuid4().hex[:8]}.png"
+        # Random colours per run, as U7: every upload in this case must carry new bytes on each run.
+        new_rgb = tuple(uuid.uuid4().bytes[:3])
+        first_rgb = tuple(uuid.uuid4().bytes[:3])
+        second_rgb = tuple(uuid.uuid4().bytes[:3])
+        queued_rgb = tuple(uuid.uuid4().bytes[:3])
         queued_or_reply(lambda: self.api("autoconfirmed").upload(
-            new_name, self.png(rgb=(10, 10, 10)), "WB-14 U5 new"))
-        self.upload_as("trusted", replaced, (20, 20, 20))
-        self.upload_as("trusted", replaced, (30, 30, 30))
+            new_name, self.png(rgb=new_rgb), "WB-14 U5 new"))
+        self.upload_as("trusted", replaced, first_rgb)
+        self.upload_as("trusted", replaced, second_rgb)
         old = self.archived_name(replaced)
         queued_or_reply(lambda: self.api("autoconfirmed").upload(
-            replaced, self.png(rgb=(40, 40, 40)), "WB-14 U5 queued", ignorewarnings=True))
+            replaced, self.png(rgb=queued_rgb), "WB-14 U5 queued", ignorewarnings=True))
         new_rows = self.queued(FILE_NS, new_name, "upload")
         repl_rows = self.queued(FILE_NS, replaced, "upload")
         with self.observed("U5", "queued file 403/404 (full, thumb); stash 403; archive 403") as box:
