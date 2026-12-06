@@ -31,12 +31,15 @@ services:
       CIMWIKI_SERVER: ${CIMWIKI_SERVER}
       CIMWIKI_SECRET_KEY: ${CIMWIKI_SECRET_KEY}
       CIMWIKI_DB_PASSWORD: ${CIMWIKI_DB_PASSWORD}
-      CIMWIKI_PROBE_SCHEMA: ${CIMWIKI_PROBE_SCHEMA:-}
+      # Usernames only (no secret). The release install (WB-18b) writes as these accounts.
+      CIMWIKI_SYNC_BOT_USER: "P0 Sync bot"
+      CIMWIKI_IMPORT_BOT_USER: "P0 Import bot"
     volumes:
       - ./mediawiki/LocalSettings.php:/var/www/html/LocalSettings.php:ro
       - ./state/overlays-active:/cimwiki/overlays:ro
-      - ./state/flags:/cimwiki/flags:ro
+      - ./state/flags:/cimwiki/flags
       - ./state/logs:/cimwiki/logs
+      - ./state/checkpoints:/cimwiki/checkpoints
       - images:/var/www/html/images
     ports:
       - "127.0.0.1:${WIKI_PORT}:80"

@@ -1,0 +1,327 @@
+{
+  "check": "deploy-hooks",
+  "check_commit": "f5b836ad79804e9d066149eacab76ff0c0ad0c95",
+  "notes": "WB-18b prototype: deploy hooks and checkpoint in the release image as web.",
+  "observations": [
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "pre-update before the bad-label run exits 0",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "post-update with a wrong bundle label exits non-zero",
+      "ok": true
+    },
+    {
+      "actual": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
+      "expected": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
+      "name": "no page written after a refused bundle",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "deploy-mode still set after a refusal",
+      "ok": true
+    },
+    {
+      "actual": "14",
+      "expected": "14",
+      "name": "one deploy.log line for the failure",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "run A pre-update exits 0",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "run A post-update exits non-zero",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "run A left its own marker in deploy-mode",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "run B pre-update exits 0",
+      "ok": true
+    },
+    {
+      "actual": "deploy 20261206T134522Z run=bc6343add95b1a12\n",
+      "expected": "deploy 20261206T134522Z run=bc6343add95b1a12\n",
+      "name": "run B pre-update keeps the hold of run A",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "run B post-update exits non-zero",
+      "ok": true
+    },
+    {
+      "actual": "deploy 20261206T134522Z run=bc6343add95b1a12\n",
+      "expected": "deploy 20261206T134522Z run=bc6343add95b1a12\n",
+      "name": "run A hold stays after run B succeeds",
+      "ok": true
+    },
+    {
+      "actual": "16",
+      "expected": "16",
+      "name": "one deploy.log line for run B",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "the line names deploy-mode-not-this-run",
+      "ok": true
+    },
+    {
+      "actual": "75",
+      "expected": "75",
+      "name": "pre-update with a human hold exits 75",
+      "ok": true
+    },
+    {
+      "actual": "operator hold, do not clear\n",
+      "expected": "operator hold, do not clear\n",
+      "name": "human hold content unchanged after pre-update",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "post-update with a human hold exits non-zero",
+      "ok": true
+    },
+    {
+      "actual": "operator hold, do not clear\n",
+      "expected": "operator hold, do not clear\n",
+      "name": "human hold content unchanged after post-update",
+      "ok": true
+    },
+    {
+      "actual": "3",
+      "expected": "3",
+      "name": "pre-update with a human hold writes no checkpoint",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "strict-compare probe runs in the image and exits 0",
+      "ok": true
+    },
+    {
+      "actual": "{'string-1e3': 'differ', 'zero-vs-false': 'differ', 'int-vs-float': 'differ', 'key-order': 'same', 'crlf-trailing': 'same'}",
+      "expected": "{'string-1e3': 'differ', 'zero-vs-false': 'differ', 'int-vs-float': 'differ', 'key-order': 'same', 'crlf-trailing': 'same'}",
+      "name": "strict compare: 1e3 and 1000 differ, 0 and false differ, 1e3 float and 1000 int differ, key order and CRLF/trailing whitespace are tolerated",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "post-update under read-only exits 0",
+      "ok": true
+    },
+    {
+      "actual": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
+      "expected": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
+      "name": "no page written under read-only",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "read-only flag stays",
+      "ok": true
+    },
+    {
+      "actual": "False",
+      "expected": "False",
+      "name": "no deploy-mode written by post-update",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "first post-update exits 0",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "second post-update exits 0",
+      "ok": true
+    },
+    {
+      "actual": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
+      "expected": "{'Module:P0 probe': 3, 'Template:P0 probe': 2, 'Record:P0/1': 4, 'MediaWiki:Cimwiki-release.json': 5}",
+      "name": "second run adds no revision to any page",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "post-update exits 0",
+      "ok": true
+    },
+    {
+      "actual": "P0 Sync bot",
+      "expected": "P0 Sync bot",
+      "name": "bundle page Module:P0 probe last edited by sync-bot",
+      "ok": true
+    },
+    {
+      "actual": "P0 Sync bot",
+      "expected": "P0 Sync bot",
+      "name": "bundle page Template:P0 probe last edited by sync-bot",
+      "ok": true
+    },
+    {
+      "actual": "P0 Import bot",
+      "expected": "P0 Import bot",
+      "name": "record page Record:P0/1 last edited by import-bot",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "sync-bot user is in the sync-bot group",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "import-bot user is in the import-bot group",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "pre-update exits 0",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "deploy-mode starts with 'deploy '",
+      "ok": true
+    },
+    {
+      "actual": "1",
+      "expected": "1",
+      "name": "pre-update adds one checkpoint",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "checkpoint is a gzip with a MariaDB dump header",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "post-update exits 0",
+      "ok": true
+    },
+    {
+      "actual": "False",
+      "expected": "False",
+      "name": "post-update clears deploy-mode",
+      "ok": true
+    },
+    {
+      "actual": "75",
+      "expected": "75",
+      "name": "pre-update under read-only exits 75",
+      "ok": true
+    },
+    {
+      "actual": "False",
+      "expected": "False",
+      "name": "no deploy-mode written under read-only",
+      "ok": true
+    },
+    {
+      "actual": "set()",
+      "expected": "set()",
+      "name": "no checkpoint written under read-only",
+      "ok": true
+    },
+    {
+      "actual": "1",
+      "expected": "1",
+      "name": "CIMWIKI_PROBE_SCHEMA reaches web as 1",
+      "ok": true
+    },
+    {
+      "actual": "1",
+      "expected": "1",
+      "name": "probe table exists on v2",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "stack.ps1 checkpoint exits 0",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "checkpoint holds db.sql.gz",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "checkpoint holds images.tar.gz",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "stack.ps1 restore exits 0",
+      "ok": true
+    },
+    {
+      "actual": "before checkpoint",
+      "expected": "before checkpoint",
+      "name": "restored page has its checkpoint text",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T13:45:56Z",
+  "result": "pass",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:540bfd6a42442d4d565b8de9037efec50ac0c11f1701ddcfa96d9ce95ad31eb9",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb18b:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": []
+  },
+  "tier": "p0"
+}

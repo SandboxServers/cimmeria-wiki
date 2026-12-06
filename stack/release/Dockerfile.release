@@ -1,6 +1,6 @@
-# Release layer on the throwaway web image (WB-18a, contract C10). Built only by release.ps1 build.
-# BASE is the web image (its image ID or digest). The build context is stack/state/release/<v>/,
-# which holds this file, bundle.json and data-export.json. WB-18b adds the hook files here.
+# Release layer on the throwaway web image (WB-18a, contract C10; hooks and paths WB-18b). Built only by
+# release.ps1 build. BASE is the web image (its image ID or digest). The build context is
+# stack/state/release/<v>/, which holds this file, bundle.json, data-export.json and hooks/.
 ARG BASE
 FROM ${BASE}
 
@@ -13,12 +13,43 @@ ARG SOURCE_COMMIT=
 
 # LocalSettings reads this with (bool) getenv(): "0" is off, "1" turns the probe table on.
 ENV CIMWIKI_PROBE_SCHEMA=${PROBE}
+# Labels are not visible inside the container. InstallRelease compares the baked files with these.
+ENV CIMWIKI_BUNDLE_SHA256=${BUNDLE_SHA256} \
+    CIMWIKI_DATA_SHA256=${DATA_SHA256} \
+    CIMWIKI_DATA_VERSION=${DATA_VERSION} \
+    CIMWIKI_SOURCE_COMMIT=${SOURCE_COMMIT} \
+    CIMWIKI_NEEDS_UPDATE_PHP=${NEEDS_UPDATE_PHP}
+
+# Tools the hooks need: mariadb-dump (pre-update checkpoint) and curl (health). flock and runuser
+# come from util-linux, which the base image already has. Installed only when a tool is missing.
+RUN if ! command -v mariadb-dump >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then \
+      apt-get update && \
+      apt-get install -y --no-install-recommends mariadb-client curl && \
+      rm -rf /var/lib/apt/lists/*; \
+    fi
 
 COPY bundle.json /cimwiki/release/bundle.json
 COPY data-export.json /cimwiki/release/data-export.json
+
+# Hooks: pre-update.sh, post-update.sh and entrypoint.sh (LF). Checkpoints, flags and logs are
+# created here; compose mounts them on the local stack, WB-18c decides the colo mounts.
+COPY hooks/ /cimwiki/hooks/
+RUN chmod 0755 /cimwiki/hooks/*.sh \
+    && mkdir -p /cimwiki/flags /cimwiki/checkpoints /cimwiki/logs
 
 LABEL org.cimwiki.bundle.sha256=${BUNDLE_SHA256} \
       org.cimwiki.data.sha256=${DATA_SHA256} \
       org.cimwiki.data.version=${DATA_VERSION} \
       org.cimwiki.needs-update-php=${NEEDS_UPDATE_PHP} \
       org.cimwiki.source-commit=${SOURCE_COMMIT}
+
+# Watchtower lifecycle hooks (contract C10, ruling 4). Timeouts are in minutes: 5 = 300 s.
+LABEL com.centurylinklabs.watchtower.lifecycle.pre-update=/cimwiki/hooks/pre-update.sh \
+      com.centurylinklabs.watchtower.lifecycle.pre-update-timeout=5 \
+      com.centurylinklabs.watchtower.lifecycle.post-update=/cimwiki/hooks/post-update.sh \
+      com.centurylinklabs.watchtower.lifecycle.post-update-timeout=5
+
+# Setting ENTRYPOINT clears the inherited CMD, so CMD is restated. The wrapper ends in the stock
+# docker-php-entrypoint with these arguments.
+ENTRYPOINT ["/cimwiki/hooks/entrypoint.sh"]
+CMD ["apache2-foreground"]
