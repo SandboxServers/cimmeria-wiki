@@ -120,6 +120,15 @@ class WorkflowPolicy(unittest.TestCase):
             "release.yml: packages: write is only allowed in job promote",
             "release.yml: job manifest combines packages: write with id-token: write"])
 
+    def test_imagetools_create_without_prefer_index_is_rejected(self):
+        # Rule (WB-18 hotfix): every imagetools create in release.yml carries
+        # --prefer-index=false, so :live is a carbon copy of the verified digest.
+        found = self.mutate("release.yml",
+                            'imagetools create --prefer-index=false --tag "$IMAGE_REPO:live"',
+                            'imagetools create --tag "$IMAGE_REPO:live"')
+        self.assertEqual(found, [
+            "release.yml: docker buildx imagetools create lacks --prefer-index=false"])
+
     def test_packages_write_with_contents_write_in_promote_is_rejected(self):
         # Rule: packages: write never combines with contents: write in one job.
         found = self.mutate("release.yml",

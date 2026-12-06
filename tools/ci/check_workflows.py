@@ -20,6 +20,9 @@ PIN = re.compile(r"^[0-9a-f]{40}$")
 SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 ALLOWED_SECRETS = {"GITHUB_TOKEN"}
 VERIFY = re.compile(r"cosign\s+verify-blob\b")
+# WB-18 hotfix: imagetools create must copy the digest as-is (--prefer-index=false).
+IMAGETOOLS_CREATE = re.compile(r"imagetools\s+create\b")
+PREFER_INDEX_FALSE = re.compile(r"--prefer-index=false\b")
 IDENTITY = re.compile(
     r'--certificate-identity\s+"?[^\s"]*SandboxServers/cimmeria-wiki[^\s"]*@refs/heads/main')
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / ".github" / "workflows"
@@ -73,12 +76,12 @@ def _grant_scopes(data):
             yield f"job {job_name}", job["permissions"]
 
 
-def _verify_commands(text: str) -> list[str]:
-    """Return each cosign verify-blob statement: its line plus any trailing-backslash lines."""
+def _statements(text: str, pattern: re.Pattern) -> list[str]:
+    """Return each statement matching pattern: its line plus any trailing-backslash lines."""
     lines = text.splitlines()
     commands = []
     for index, line in enumerate(lines):
-        if line.lstrip().startswith("#") or not VERIFY.search(line):
+        if line.lstrip().startswith("#") or not pattern.search(line):
             continue
         parts = [line]
         end = index
@@ -145,10 +148,13 @@ def _check_file(path: Path) -> list[str]:
     found.extend(_check_permissions(name, data))
 
     if name == "release.yml":
-        for command in _verify_commands(text):
+        for command in _statements(text, VERIFY):
             if not IDENTITY.search(command):
                 found.append(f"{name}: cosign verify-blob has no --certificate-identity "
                              "pinned to SandboxServers/cimmeria-wiki on refs/heads/main")
+        for command in _statements(text, IMAGETOOLS_CREATE):
+            if not PREFER_INDEX_FALSE.search(command):
+                found.append(f"{name}: docker buildx imagetools create lacks --prefer-index=false")
 
     for secret in SECRET.findall(text):
         if secret not in ALLOWED_SECRETS:
