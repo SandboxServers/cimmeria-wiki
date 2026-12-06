@@ -1,0 +1,36 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  test:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install dev requirements
+        run: python -m pip install -r requirements-dev.txt
+      - name: Unit tests
+        run: python -m unittest discover -s tests/unit -t .
+      - name: Repository checks
+        run: |
+          for check in tools/ci/check_*.py; do
+            python "$check"
+          done
+      - name: PHP syntax
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src php:8.3-cli \
+            sh -c "find stack -name '*.php' -print0 | xargs -0 -r -n1 php -l"
+      - name: Compose config
+        run: docker compose -f stack/compose.yaml config -q
