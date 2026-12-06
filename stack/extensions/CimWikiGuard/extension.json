@@ -1,0 +1,26 @@
+{
+	"name": "CimWikiGuard",
+	"author": "CimWiki P0 test stack",
+	"version": "0.1.0",
+	"license-name": "GPL-2.0-or-later",
+	"description": "Throwaway P0 stack guards. WB-09 stubs; later packets fill each class.",
+	"type": "other",
+	"requires": {
+		"MediaWiki": ">= 1.47.0"
+	},
+	"MessagesDirs": {
+		"CimWikiGuard": [
+			"i18n"
+		]
+	},
+	"AutoloadNamespaces": {
+		"CimWikiGuard\\": "includes/"
+	},
+	"Hooks": {
+		"EditFilterMergedContent": "CimWikiGuard\\PublishGuard::onEditFilterMergedContent",
+		"getUserPermissionsErrors": "CimWikiGuard\\NamespaceFence::onGetUserPermissionsErrors",
+		"ModerationIntercept": "CimWikiGuard\\UploadOnlyModeration::onModerationIntercept",
+		"LoadExtensionSchemaUpdates": "CimWikiGuard\\ProbeSchema::onLoadExtensionSchemaUpdates"
+	},
+	"manifest_version": 2
+}

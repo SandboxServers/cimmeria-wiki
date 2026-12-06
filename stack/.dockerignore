@@ -1,0 +1,3 @@
+# Build context is stack/. Keep runtime state (secrets, logs, flags) and vendored git metadata out of the image.
+state
+vendor/*/.git

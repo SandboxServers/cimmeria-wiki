@@ -1,0 +1,67 @@
+# Throwaway P0/P1 stack. Loopback ports only. stack.ps1 writes state/.env and passes it with --env-file.
+# files (nginx) sits on the non-internal edge network only, because port publishing needs it.
+# It has no route to db, which is on the internal wiki network.
+# web serves /images on the wiki port too, so the nginx 403 rule for temp/deleted/archive/lockdir
+# covers only the files port, not the wiki port.
+services:
+  db:
+    image: ${MARIADB_IMAGE:-mariadb:11.4}
+    environment:
+      MARIADB_DATABASE: wiki
+      MARIADB_USER: wiki
+      MARIADB_PASSWORD: ${CIMWIKI_DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${CIMWIKI_DB_ROOT_PASSWORD}
+    volumes:
+      - db-data:/var/lib/mysql
+    networks:
+      - wiki
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: mediawiki/Dockerfile
+    image: ${WEB_IMAGE:-cimwiki-web:local}
+    environment:
+      CIMWIKI_SERVER: ${CIMWIKI_SERVER}
+      CIMWIKI_SECRET_KEY: ${CIMWIKI_SECRET_KEY}
+      CIMWIKI_DB_PASSWORD: ${CIMWIKI_DB_PASSWORD}
+      CIMWIKI_PROBE_SCHEMA: ${CIMWIKI_PROBE_SCHEMA:-}
+    volumes:
+      - ./mediawiki/LocalSettings.php:/var/www/html/LocalSettings.php:ro
+      - ./state/overlays-active:/cimwiki/overlays:ro
+      - ./state/flags:/cimwiki/flags:ro
+      - ./state/logs:/cimwiki/logs
+      - images:/var/www/html/images
+    ports:
+      - "127.0.0.1:${WIKI_PORT}:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - wiki
+      - edge
+
+  files:
+    image: ${NGINX_IMAGE:-nginx:1.27-alpine}
+    volumes:
+      - ./files/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - images:/var/www/html/images:ro
+    ports:
+      - "127.0.0.1:${FILES_PORT}:80"
+    networks:
+      - edge
+
+networks:
+  wiki:
+    internal: true
+  edge: {}
+
+volumes:
+  db-data: {}
+  images: {}

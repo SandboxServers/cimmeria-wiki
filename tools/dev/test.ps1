@@ -105,6 +105,7 @@ if ($Contract) {
         exit 3
     }
     $env:CIMWIKI_CONTRACT = '1'
+    $env:CIMWIKI_REQUIRE_STACK = '1'
     $result = Invoke-Unittest 'tests/contract'
     Write-Status $(if ($result.Failed -eq 0) { 'pass' } else { 'fail' }) 'contract' $result.Ran $result.Failed
     if ($result.Failed -eq 0) { exit 0 } else { exit 1 }
