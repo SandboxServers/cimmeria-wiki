@@ -103,8 +103,17 @@ class PreUpdateTest(unittest.TestCase):
     def test_keeps_the_newest_three_and_drops_stale_partials(self) -> None:
         self.assertRegex(self.text, r"(?m)^KEEP=3$")
         self.assertIn('if [ "$n" -gt "$KEEP" ]; then', self.text)
-        self.assertIn('rm -f "$CKPT"/*.partial', self.text)
         self.assertIn("grep -E '^[0-9]{8}T[0-9]{6}Z\\.sql\\.gz$'", self.text)
+
+    def test_stale_partial_dumps_are_removed_at_start_and_the_raw_dump_stays_in_checkpoints(self) -> None:
+        # WB-19a step 3: a killed run's partial files go at the start of the next run, matched on this hook's
+        # own name pattern only. The raw dump is in the checkpoint directory, not a /tmp file that nothing removes.
+        clean = _pos(self.text, 'rm -f "$CKPT"/[0-9]*T[0-9]*Z.sql.partial')
+        self.assertLess(_pos(self.text, "mkdir -p \"$CKPT\""), clean)
+        self.assertLess(clean, _pos(self.text, "mariadb-dump"))
+        self.assertIn('RAW="$CKPT/$TS.sql.partial"', self.text)
+        self.assertNotIn("/tmp/cimwiki-dump", self.text)
+        self.assertNotRegex(self.text, r'rm -f "\$CKPT"/\*\.partial')
 
     def test_dump_flags_and_timestamp_name(self) -> None:
         self.assertIn("mariadb-dump --single-transaction --quick --no-tablespaces", self.text)

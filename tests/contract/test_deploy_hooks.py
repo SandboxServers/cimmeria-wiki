@@ -303,6 +303,25 @@ class DeployHooksTest(ContractTest):
         self._check("no deploy-mode written under read-only", False, (FLAGS / "deploy-mode").exists())
         self._check("no checkpoint written under read-only", set(), _checkpoint_names() - before)
 
+    def test_killed_dump_leaves_no_partial_and_keep_three_holds(self) -> None:
+        # WB-19a step 3. A pre-update killed during its dump leaves partial files in the checkpoint directory.
+        # The kill is simulated by planting the two partials such a run leaves (raw and gzip): a dump of the
+        # test database is too quick to kill reliably. The next pre-update removes them, and keep-3 still holds.
+        for _ in range(4):
+            if len(_checkpoint_names()) >= 3:
+                break
+            self._check("pre-update exits 0 while filling the checkpoints", 0, self._hook("pre-update.sh").returncode)
+            time.sleep(1.1)  # checkpoint names have one-second resolution
+        self._check("three complete checkpoints exist before the killed run", True, len(_checkpoint_names()) >= 3)
+        CHECKPOINTS.mkdir(parents=True, exist_ok=True)
+        for name in ("20250101T000000Z.sql.partial", "20250101T000000Z.sql.gz.partial"):
+            (CHECKPOINTS / name).write_bytes(b"partial")
+        done = self._hook("pre-update.sh")
+        self._check("pre-update after a killed run exits 0", 0, done.returncode)
+        leftovers = sorted(p.name for p in CHECKPOINTS.glob("*.partial"))
+        self._check("the killed run's partial files are removed", [], leftovers)
+        self._check("keep-3 holds with complete checkpoints", 3, len(_checkpoint_names()))
+
     def test_restart_during_hold_is_logged_and_hold_cleared_after_health(self) -> None:
         # WB-19a step 2: a container start while a deploy hold is set writes one restart line before the
         # background post-update runs. deploy-run holds the flag's id, so post-update clears the hold once
