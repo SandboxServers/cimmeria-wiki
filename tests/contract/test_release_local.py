@@ -73,6 +73,19 @@ def build_digest(version: str) -> str:
     return data["digest"]
 
 
+def build_pinned(version: str) -> bool:
+    data = json.loads((STATE_REL / version / "build.json").read_text(encoding="utf-8"))
+    return data.get("pinned") is True
+
+
+def promote_args(version: str) -> list[str]:
+    """promote -Version, plus -LocalOnly when the build recorded pinned=false (WB-19a)."""
+    args = ["promote", "-Version", version]
+    if not build_pinned(version):
+        args.append("-LocalOnly")
+    return args
+
+
 class ReleaseLocalTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -96,7 +109,7 @@ class ReleaseLocalTest(unittest.TestCase):
         self.assertNotEqual(v1, v2)
 
     def test_promote_v1_moves_live_to_v1_digest(self) -> None:
-        done = run_release("promote", "-Version", "v1")
+        done = run_release(*promote_args("v1"))
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(live_digest(), build_digest("v1"))
 
@@ -115,6 +128,32 @@ class ReleaseLocalTest(unittest.TestCase):
             bad_manifest.unlink(missing_ok=True)
         self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(live_digest(), before)
+
+    def test_pinned_false_is_refused_without_local_only_and_passes_with_it(self) -> None:
+        # WB-19a: a validly signed v2 manifest that records pinned=false. Without -LocalOnly the pinned
+        # rule refuses it and :live keeps its digest; the same promote with -LocalOnly passes.
+        before = live_digest()
+        obj = json.loads((STATE_REL / "v2" / "manifest.json").read_text(encoding="utf-8"))
+        obj["pinned"] = False
+        data = canonical_bytes(obj)
+        private = (KEYS / "release.key.pem").read_bytes()
+        sig_b64 = base64.b64encode(sign_ed25519(data, private)).decode("ascii") + "\n"
+        unpinned = STATE_REL / "v2" / "pinned-false-manifest.json"
+        unpinned_sig = STATE_REL / "v2" / "pinned-false-manifest.json.sig"
+        unpinned.write_bytes(data)
+        unpinned_sig.write_text(sig_b64, encoding="ascii")
+        paths = ["-ManifestPath", str(unpinned), "-SigPath", str(unpinned_sig)]
+        try:
+            refused = run_release("promote", "-Version", "v2", *paths)
+            self.assertNotEqual(refused.returncode, 0, refused.stdout + refused.stderr)
+            self.assertIn("pinned", refused.stdout)
+            self.assertEqual(live_digest(), before)
+            passed = run_release("promote", "-Version", "v2", "-LocalOnly", *paths)
+            self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+            self.assertEqual(live_digest(), build_digest("v2"))
+        finally:
+            unpinned.unlink(missing_ok=True)
+            unpinned_sig.unlink(missing_ok=True)
 
     def test_label_mismatch_is_refused_and_live_is_unchanged(self) -> None:
         # A manifest that is validly signed but names a different bundle sha256 than the image label.

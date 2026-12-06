@@ -4,8 +4,9 @@
 #   release.ps1 registry-up | registry-down
 #   release.ps1 build -Version v1|v2 [-AllowTagBase]  (needs the stack up; writes stack/state/release/<v>/)
 #   release.ps1 make -Version v1|v2      (manifest and ed25519-local signature)
-#   release.ps1 promote -Version v1|v2 [-ManifestPath <f> -SigPath <f>]
+#   release.ps1 promote -Version v1|v2 [-ManifestPath <f> -SigPath <f>] [-LocalOnly]
 # promote refuses on any failure and moves :live only after every check passes.
+# -LocalOnly (WB-19a) lets a pinned=false build through the pinned rule. It needs a loopback target, and it is the only waiver.
 # BASE must be a digest-pinned local reference. -AllowTagBase builds from the mutable tag and records pinned=false.
 # A digest base that does not build locally falls back to the local tag, pinned=false, build.log keeps the failure.
 # The two path options exist for the contract test (tampered manifest, label mismatch).
@@ -19,7 +20,8 @@ param(
     [string]$Version,
     [string]$ManifestPath,
     [string]$SigPath,
-    [switch]$AllowTagBase
+    [switch]$AllowTagBase,
+    [switch]$LocalOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -266,6 +268,8 @@ function Invoke-Make {
     $lock = Get-Content -LiteralPath $LockPath -Raw | ConvertFrom-Json
     $extensions = [ordered]@{}
     foreach ($prop in $lock.extensions.PSObject.Properties) { $extensions[$prop.Name] = [string]$prop.Value.commit }
+    # WB-19a: pinned is copied from build.json. A build without a boolean pinned gives no manifest.
+    if ($build.pinned -isnot [bool]) { throw "build.json for $Version has no boolean pinned; run release.ps1 build -Version $Version again" }
     $port = Get-RegistryPort
     $fields = @(
         "release=p0-local-$Version",
@@ -276,7 +280,8 @@ function Invoke-Make {
         ('extensions=' + (ConvertTo-Json -Compress $extensions)),
         ('bundle=' + (ConvertTo-Json -Compress @{ sha256 = $build.bundle_sha256; path = 'bundle.json' })),
         ('data_export=' + (ConvertTo-Json -Compress @{ version = $build.data_version; sha256 = $build.data_sha256; path = 'data-export.json' })),
-        "needs_update_php=$(([string]$build.needs_update_php).ToLowerInvariant())"
+        "needs_update_php=$(([string]$build.needs_update_php).ToLowerInvariant())",
+        "pinned=$(([string]$build.pinned).ToLowerInvariant())"
     )
     $manifest = Join-Path $dir 'manifest.json'
     $sig = Join-Path $dir 'manifest.json.sig'
@@ -310,7 +315,13 @@ function Invoke-Promote {
     Write-Utf8 $labelsPath (([string]$inspect.Out[0]).Trim() + "`n")
 
     $target = "127.0.0.1:$port/$Repo"
-    $checked = Invoke-Py @($CheckPath, '--manifest', $manifest, '--digest', $digest, '--labels-json', $labelsPath, '--repository', $target)
+    $checkArgs = @($CheckPath, '--manifest', $manifest, '--digest', $digest, '--labels-json', $labelsPath, '--repository', $target)
+    if ($LocalOnly) {
+        # WB-19a: the pinned waiver is only for a loopback target. Anything else throws before check_promote runs.
+        if ($target -notmatch '^(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\])(:\d+)?/') { throw "promote refused for ${Version}: -LocalOnly needs a loopback target, got $target" }
+        $checkArgs += '--local-only'
+    }
+    $checked = Invoke-Py $checkArgs
     $checked.Out | Out-Host
     if ($checked.Code -ne 0) { throw "promote refused for ${Version}:check_promote found problems" }
 

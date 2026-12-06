@@ -66,5 +66,37 @@ class ReleaseBuildStaticTest(unittest.TestCase):
         self.assertIn("throw \"docker compose down failed for the registry", down)
 
 
+class ReleasePinnedStaticTest(unittest.TestCase):
+    """WB-19a: make copies pinned from build.json; promote waives the pinned rule only with -LocalOnly."""
+
+    def setUp(self) -> None:
+        self.text = RELEASE.read_text(encoding="utf-8")
+        self.make = self.text[self.text.index("function Invoke-Make {"):self.text.index("function Invoke-Promote {")]
+        self.promote = self.text[self.text.index("function Invoke-Promote {"):self.text.index("try {\n    if ($Command")]
+
+    def test_make_copies_pinned_from_build_json(self) -> None:
+        self.assertIn('"pinned=$(([string]$build.pinned).ToLowerInvariant())"', self.make)
+        self.assertIn("$build.pinned -isnot [bool]", self.make)
+        # The throw comes before the manifest build, so no manifest is written.
+        self.assertLess(_pos(self.make, "$build.pinned -isnot [bool]"), _pos(self.make, "$argv = @('-m', 'wikilib.manifest'"))
+
+    def test_local_only_is_a_switch_on_the_script(self) -> None:
+        self.assertIn("[switch]$LocalOnly", self.text)
+
+    def test_promote_adds_local_only_only_inside_the_branch_after_loopback_check(self) -> None:
+        self.assertEqual(self.text.count("--local-only"), 1)
+        branch = _pos(self.promote, "if ($LocalOnly) {")
+        loopback = _pos(self.promote, "-notmatch '^(127")
+        add = _pos(self.promote, "$checkArgs += '--local-only'")
+        self.assertLess(branch, loopback)
+        self.assertLess(loopback, add)
+        self.assertIn("throw \"promote refused for ${Version}: -LocalOnly needs a loopback target", self.promote)
+        self.assertLess(add, _pos(self.promote, "$checked = Invoke-Py $checkArgs"))
+
+    def test_promote_without_local_only_never_passes_the_flag(self) -> None:
+        self.assertNotIn("--local-only", self.text[:self.text.index("function Invoke-Promote {")])
+        self.assertNotIn("$checkArgs += '--local-only'", self.promote[:self.promote.index("if ($LocalOnly) {")])
+
+
 if __name__ == "__main__":
     unittest.main()
