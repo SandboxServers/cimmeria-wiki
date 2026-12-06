@@ -21,6 +21,7 @@ from tests.contract.rights_expectations import (
     expected, expected_in_deploy_mode, namespaces_for,
 )
 from wikilib.mwapi import ApiError
+from wikilib.publisher import PublishRefused, publish
 from wikilib.stack import set_flag, stack_meta
 
 NS_PREFIX = {
@@ -71,11 +72,18 @@ class RightsMatrixTests(ContractTest):
             return f"{NS_PREFIX[ns]}:Fence_{uuid.uuid4().hex[:8]}"
         return self.unique_title(NS_PREFIX[ns], "Fence")
 
+    def _publish(self, client, title: str, ns: int, base: int | None) -> None:
+        """A publisher write goes through publish() (WB-11), never a raw edit."""
+        publish(client, title, _text(ns, uuid.uuid4().hex).encode("utf-8"), base, summary=SUMMARY)
+
     def _seed(self, ns: int) -> str:
         """Create a page in ns as its seeder. Call only with flags clear."""
         title = self._fresh(ns)
-        self.api(SEEDERS.get(ns, "sysop")).edit(title, _text(ns, uuid.uuid4().hex), SUMMARY,
-                                               createonly=True)
+        seeder = SEEDERS.get(ns, "sysop")
+        if seeder == "publisher":
+            self._publish(self.api(seeder), title, ns, None)
+        else:
+            self.api(seeder).edit(title, _text(ns, uuid.uuid4().hex), SUMMARY, createonly=True)
         return title
 
     def _revid(self, title: str) -> int | None:
@@ -104,9 +112,15 @@ class RightsMatrixTests(ContractTest):
         code = ""
         try:
             if op == "create":
-                client.edit(target, _text(ns, uuid.uuid4().hex), SUMMARY, createonly=True)
+                if role == "publisher":
+                    self._publish(client, target, ns, None)
+                else:
+                    client.edit(target, _text(ns, uuid.uuid4().hex), SUMMARY, createonly=True)
             elif op == "edit":
-                client.edit(target, _text(ns, uuid.uuid4().hex), SUMMARY)
+                if role == "publisher":
+                    self._publish(client, target, ns, before)
+                else:
+                    client.edit(target, _text(ns, uuid.uuid4().hex), SUMMARY)
             elif op == "move":
                 client.post(action="move", **{"from": src, "to": target},
                             token=client.token("csrf"), noredirect="1")
@@ -115,6 +129,8 @@ class RightsMatrixTests(ContractTest):
             allowed = True
         except ApiError as err:
             allowed, code = False, err.code
+        except PublishRefused as err:
+            allowed, code = False, err.reason
         changed = self._changed(op, src, target, before)
         return {
             "name": f"{role}:{ns}:{op}",
@@ -198,6 +214,15 @@ class RightsMatrixTests(ContractTest):
         self.record("p0", "deploy-mode-rights", "fail" if bad else "pass", observations,
                     notes=f"mismatches: {len(bad)}")
         self.assertEqual(bad, [])
+
+    def test_untagged_publisher_edit_is_refused_by_the_guard(self) -> None:
+        """WB-11: an ai-agent edit whose summary has no publish tag is refused; no revision."""
+        title = self._seed(0)
+        before = self._revid(title)
+        with self.assertRaises(ApiError) as caught:
+            self.api("publisher").edit(title, _text(0, uuid.uuid4().hex), SUMMARY)
+        self.assertEqual(caught.exception.code, "cimwiki-publishguard-refused")
+        self.assertEqual(self._revid(title), before)
 
     def test_read_only_blocks_every_role(self) -> None:
         overlays = self._overlays()
