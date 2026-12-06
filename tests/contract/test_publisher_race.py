@@ -33,7 +33,8 @@ SUMMARY = "WB-11 publisher race"
 GUARD_OVERLAY = "p0-guard-delay"
 GUARD_DELAY_MS = 300
 GUARD_LOG = ROOT / "stack" / "state" / "logs" / "guard.log"
-GUARD_REFUSED = "api:cimwiki-publishguard-refused"
+GUARD_CODE = "cimwiki-publishguard-refused"  # the code a direct pub.edit raises
+GUARD_REFUSED = f"api:{GUARD_CODE}"  # the reason publish() reports for the same refusal
 NEW_PAGE_REFUSALS = {"base", "api:articleexists", GUARD_REFUSED}
 
 AB_BASE = "== A ==\nalpha one\n\n== B ==\nbeta one"
@@ -297,9 +298,9 @@ class PublisherRaceTests(ContractTest):
             pub, title, self._artifact("Refusal page, publisher"), current,
             expected_sha256="0" * 64, summary=SUMMARY))
         forged = f"[cimwiki-publish sha256={sha256_text('other bytes')} base={current}]"
-        step("forged-tag", "refuse:" + GUARD_REFUSED, lambda: pub.edit(
+        step("forged-tag", "refuse:" + GUARD_CODE, lambda: pub.edit(
             title, "Refusal page, forged", f"{SUMMARY} {forged}", baserevid=current))
-        step("untagged-publisher-edit", "refuse:" + GUARD_REFUSED, lambda: pub.edit(
+        step("untagged-publisher-edit", "refuse:" + GUARD_CODE, lambda: pub.edit(
             title, "Refusal page, untagged", SUMMARY, baserevid=current))
         step("untagged-autoconfirmed-edit", "allow", lambda: self.api("autoconfirmed").edit(
             title, "Refusal page, human untagged", SUMMARY), want_allow=True)
