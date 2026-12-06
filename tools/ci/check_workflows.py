@@ -1,4 +1,4 @@
-"""Workflow policy check for .github/workflows (WB-06).
+"""Workflow policy check for .github/workflows (WB-06, job-level rules WB-17).
 
 Modelled on Cimmeria's tools/launcher-release/test_workflow_policy.py.
 Run as `python tools/ci/check_workflows.py [workflow_dir]`; exits 1 and
@@ -19,6 +19,9 @@ PIN = re.compile(r"^[0-9a-f]{40}$")
 # secret named in a comment is still a leak risk and should be reviewed.
 SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 ALLOWED_SECRETS = {"GITHUB_TOKEN"}
+VERIFY = re.compile(r"cosign\s+verify-blob\b")
+IDENTITY = re.compile(
+    r'--certificate-identity\s+"?[^\s"]*SandboxServers/cimmeria-wiki[^\s"]*@refs/heads/main')
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 
 
@@ -59,6 +62,61 @@ def _jobs(data):
                 yield name, job
 
 
+def _grant_scopes(data):
+    """Yield (where, permissions) for the top level and each job that sets its own.
+
+    A job without its own permissions key inherits the top level, which is already yielded.
+    """
+    yield "top level", data.get("permissions")
+    for job_name, job in _jobs(data):
+        if "permissions" in job:
+            yield f"job {job_name}", job["permissions"]
+
+
+def _verify_commands(text: str) -> list[str]:
+    """Return each cosign verify-blob statement: its line plus any trailing-backslash lines."""
+    lines = text.splitlines()
+    commands = []
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith("#") or not VERIFY.search(line):
+            continue
+        parts = [line]
+        end = index
+        while parts[-1].rstrip().endswith("\\") and end + 1 < len(lines):
+            end += 1
+            parts.append(lines[end])
+        commands.append("\n".join(parts))
+    return commands
+
+
+def _check_permissions(name: str, data: dict) -> list[str]:
+    found = []
+    for where, granted in _grant_scopes(data):
+        if _grants(granted, "id-token"):
+            if name != "release.yml":
+                found.append(f"{name}: id-token: write is only allowed in release.yml")
+            elif where != "job manifest":
+                found.append(f"{name}: {where} holds id-token: write, only job manifest may")
+        if _grants(granted, "packages"):
+            if name == "image.yml":
+                pass
+            elif name == "release.yml":
+                if where != "job promote":
+                    found.append(f"{name}: packages: write is only allowed in job promote")
+            else:
+                found.append(f"{name}: packages: write is only allowed in image.yml")
+    for job_name, job in _jobs(data):
+        # A job without its own permissions key inherits the top-level ones.
+        granted = job.get("permissions", data.get("permissions"))
+        if _grants(granted, "id-token") and _grants(granted, "contents"):
+            found.append(f"{name}: job {job_name} combines id-token: write with contents: write")
+        if _grants(granted, "packages"):
+            for scope in ("id-token", "contents"):
+                if _grants(granted, scope):
+                    found.append(f"{name}: job {job_name} combines packages: write with {scope}: write")
+    return found
+
+
 def _check_file(path: Path) -> list[str]:
     name = path.name
     text = path.read_text(encoding="utf-8")
@@ -76,8 +134,7 @@ def _check_file(path: Path) -> list[str]:
     if name == "image.yml" and PROTOTYPE and "push" in triggers:
         found.append(f"{name}: push trigger is forbidden while the prototype is on")
 
-    pairs = list(_pairs(data))
-    for key, value in pairs:
+    for key, value in _pairs(data):
         if key == "runs-on" and "self-hosted" in str(value):
             found.append(f"{name}: runs-on uses self-hosted runners")
         if key == "uses" and isinstance(value, str) and not value.startswith("./"):
@@ -85,19 +142,13 @@ def _check_file(path: Path) -> list[str]:
             if not PIN.match(ref):
                 found.append(f"{name}: uses {value} is not pinned to a 40-hex commit SHA")
 
-    for key, value in pairs:
-        if key != "permissions":
-            continue
-        if _grants(value, "id-token") and name != "release.yml":
-            found.append(f"{name}: id-token: write is only allowed in release.yml")
-        if _grants(value, "packages") and name != "image.yml":
-            found.append(f"{name}: packages: write is only allowed in image.yml")
+    found.extend(_check_permissions(name, data))
 
-    for job_name, job in _jobs(data):
-        # A job without its own permissions key inherits the top-level ones.
-        granted = job.get("permissions", data.get("permissions"))
-        if _grants(granted, "id-token") and _grants(granted, "contents"):
-            found.append(f"{name}: job {job_name} combines id-token: write with contents: write")
+    if name == "release.yml":
+        for command in _verify_commands(text):
+            if not IDENTITY.search(command):
+                found.append(f"{name}: cosign verify-blob has no --certificate-identity "
+                             "pinned to SandboxServers/cimmeria-wiki on refs/heads/main")
 
     for secret in SECRET.findall(text):
         if secret not in ALLOWED_SECRETS:

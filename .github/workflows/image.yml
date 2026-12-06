@@ -4,6 +4,12 @@ name: image
 # until the prototype is switched off.
 on:
   workflow_dispatch:
+    inputs:
+      needs_update_php:
+        description: "Bake org.cimwiki.needs-update-php=true into the release layer (release.yml reads it from the summary)"
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -14,16 +20,19 @@ jobs:
       packages: write
     runs-on: ubuntu-latest
     steps:
+      - name: Require main
+        env:
+          GIT_REF: ${{ github.ref }}
+        run: |
+          if [ "$GIT_REF" != "refs/heads/main" ]; then
+            echo "::error::image builds run from main only (ref: $GIT_REF)" >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Fetch extensions at pinned commits
-        # TODO(WB-09): not implemented yet. The fetch needs the
-        # stack/versions.lock.json schema and fetch tool from WB-09. Fail loudly
-        # rather than build an image without its extensions.
-        run: |
-          echo "::error::extension fetch is not implemented (WB-09 pending)"
-          exit 1
+        run: pwsh stack/stack.ps1 fetch
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -32,15 +41,88 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Set image name (ghcr names must be lowercase)
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-      - name: Build and push by digest
+      - name: Build and push web image by digest
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: stack/mediawiki
+          context: stack
           file: stack/mediawiki/Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-      - name: Write digest to job summary
+      - name: Stage release layer (same layout as release.ps1 build)
+        id: stage
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          NEEDS_UPDATE_PHP: ${{ inputs.needs_update_php }}
         run: |
-          echo "image digest: $DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          stage="$RUNNER_TEMP/release-layer"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp stack/release/Dockerfile.release "$stage/Dockerfile.release"
+          if [ -f stack/release/bundle.json ]; then
+            cp stack/release/bundle.json "$stage/bundle.json"
+          else
+            PYTHONPATH=. python3 -c 'import sys; from wikilib.canonical import canonical_bytes; sys.stdout.buffer.write(canonical_bytes({"pages": {}}))' > "$stage/bundle.json"
+          fi
+          if [ -f stack/release/data-export.json ]; then
+            cp stack/release/data-export.json "$stage/data-export.json"
+          else
+            PYTHONPATH=. python3 -c 'import sys; from wikilib.canonical import canonical_bytes; sys.stdout.buffer.write(canonical_bytes({"version": "none", "records": {}}))' > "$stage/data-export.json"
+          fi
+          if [ -d stack/release/hooks ]; then
+            cp -r stack/release/hooks "$stage/hooks"
+          fi
+          {
+            echo "dir=$stage"
+            echo "bundle_sha=$(sha256sum "$stage/bundle.json" | cut -d' ' -f1)"
+            echo "data_sha=$(sha256sum "$stage/data-export.json" | cut -d' ' -f1)"
+            echo "data_version=$(jq -r .version "$stage/data-export.json")"
+            echo "needs_update_php=$NEEDS_UPDATE_PHP"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build and push release layer by digest
+        id: release
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ steps.stage.outputs.dir }}
+          file: ${{ steps.stage.outputs.dir }}/Dockerfile.release
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
+          build-args: |
+            BASE=${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+            BUNDLE_SHA256=${{ steps.stage.outputs.bundle_sha }}
+            DATA_SHA256=${{ steps.stage.outputs.data_sha }}
+            DATA_VERSION=${{ steps.stage.outputs.data_version }}
+            NEEDS_UPDATE_PHP=${{ steps.stage.outputs.needs_update_php }}
+            SOURCE_COMMIT=${{ github.sha }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - name: Write release.yml inputs to job summary
+        env:
+          WEB_DIGEST: ${{ steps.build.outputs.digest }}
+          RELEASE_DIGEST: ${{ steps.release.outputs.digest }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          BUNDLE_SHA: ${{ steps.stage.outputs.bundle_sha }}
+          DATA_SHA: ${{ steps.stage.outputs.data_sha }}
+          DATA_VERSION: ${{ steps.stage.outputs.data_version }}
+          NEEDS_UPDATE_PHP: ${{ inputs.needs_update_php }}
+        run: |
+          mediawiki=$(jq -r .mediawiki_version stack/versions.lock.json)
+          extensions=$(jq -c '.extensions | map_values(.commit)' stack/versions.lock.json)
+          bundle=$(jq -cn --arg s "$BUNDLE_SHA" '{sha256: $s, path: "bundle.json"}')
+          data_export=$(jq -cn --arg s "$DATA_SHA" --arg v "$DATA_VERSION" '{version: $v, sha256: $s, path: "data-export.json"}')
+          {
+            echo "### release.yml inputs"
+            echo ""
+            echo '```text'
+            echo "image_digest: $RELEASE_DIGEST"
+            echo "source_commit: $SOURCE_COMMIT"
+            echo "mediawiki_version: $mediawiki"
+            echo "extensions: $extensions"
+            echo "bundle: $bundle"
+            echo "data_export: $data_export"
+            echo "needs_update_php: $NEEDS_UPDATE_PHP"
+            echo '```'
+            echo ""
+            echo "web image digest (not for release.yml): $WEB_DIGEST"
+          } >> "$GITHUB_STEP_SUMMARY"
