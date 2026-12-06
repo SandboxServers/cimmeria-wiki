@@ -85,6 +85,8 @@ until curl -fsS -o /dev/null --max-time 5 http://localhost/api.php 2>/dev/null; 
 	i=$((i + 1))
 	if [ "$i" -ge 120 ]; then
 		echo "post-update: web did not answer within 120 s; continuing" >&2
+		printf '%s post-update WARN step=web-wait web did not answer within 120 s; continuing\n' \
+			"$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$LOGS/deploy.log" 2>/dev/null || true
 		break
 	fi
 	sleep 1

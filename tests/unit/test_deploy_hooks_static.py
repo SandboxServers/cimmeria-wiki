@@ -126,6 +126,9 @@ class PostUpdateTest(unittest.TestCase):
     def test_waits_for_web_then_runs_steps_in_order(self) -> None:
         self.assertIn("http://localhost/api.php", self.text)
         self.assertIn("-ge 120", self.text)
+        # A timeout is logged as one deploy.log line; the run still continues to the steps.
+        self.assertIn("post-update WARN step=web-wait", self.text)
+        self.assertIn('"$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$LOGS/deploy.log"', self.text)
         order = [
             _pos(self.text, "update.php\" --quick"),
             _pos(self.text, "CimWikiGuard:InstallRelease"),
