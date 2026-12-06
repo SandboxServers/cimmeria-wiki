@@ -2,6 +2,7 @@
 # Pre-update hook (WB-18b, contract C10, rulings 1 and 4). Watchtower runs it in the OLD container
 # before it replaces the container. Exit 0: go ahead. Exit 75: skip this update (nothing else is done).
 # No arguments. Progress goes to stdout; a failure appends one line to /cimwiki/logs/deploy.log.
+# Writes deploy-run (this run's id) and, when no hold exists, deploy-mode as "deploy <UTC time> run=<id>".
 set -eu
 
 FLAGS=/cimwiki/flags
@@ -78,10 +79,20 @@ fi
 
 mkdir -p "$CKPT" "$LOGS" 2>/dev/null || fail mkdir
 
-# (2) Pause edits. A deploy-mode left by an earlier failed deploy is kept as it is (fail closed).
+# This run's marker. The old container cannot pass it to the new one, so it goes in the flags volume:
+# deploy-run holds the id, and the flag carries it. post-update clears only a flag with its own id.
+RUN_ID=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n') || RUN_ID=''
+case "$RUN_ID" in
+'' | *[!0-9a-f]*) fail run-id ;;
+esac
+
+# (2) Pause edits, and record the run id. A deploy-mode left by an earlier failed deploy is kept as it is
+# (fail closed), so this run's id is in deploy-run only and post-update will not clear the earlier hold.
+printf '%s\n' "$RUN_ID" > "$FLAGS/deploy-run.partial" && mv -f "$FLAGS/deploy-run.partial" "$FLAGS/deploy-run" \
+	|| fail run-id
 if [ ! -e "$FLAGS/deploy-mode" ]; then
 	WROTE_FLAG=1
-	printf 'deploy %s\n' "$TS" > "$FLAGS/deploy-mode" || fail flag
+	printf 'deploy %s run=%s\n' "$TS" "$RUN_ID" > "$FLAGS/deploy-mode" || fail flag
 fi
 
 # (3) Queued jobs run before the dump, so the checkpoint matches what the old release left behind.

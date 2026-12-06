@@ -66,6 +66,13 @@ class PreUpdateTest(unittest.TestCase):
         # The flag is written only when none exists, so an earlier failed deploy is kept as it is.
         self.assertRegex(self.text, r'if \[ ! -e "\$FLAGS/deploy-mode" \]; then')
 
+    def test_run_id_is_written_for_every_run_before_the_flag(self) -> None:
+        # The id is written even when an earlier hold is kept, so post-update never reads an older run's id.
+        self.assertIn('RUN_ID=$(od -An -N8 -tx1 /dev/urandom', self.text)
+        run_file = _pos(self.text, 'mv -f "$FLAGS/deploy-run.partial" "$FLAGS/deploy-run"')
+        self.assertLess(run_file, _pos(self.text, 'if [ ! -e "$FLAGS/deploy-mode" ]; then'))
+        self.assertIn("printf 'deploy %s run=%s\\n' \"$TS\" \"$RUN_ID\" > \"$FLAGS/deploy-mode\"", self.text)
+
     def test_dump_is_partial_then_tested_then_renamed_then_pruned(self) -> None:
         partial = _pos(self.text, 'PART="$CKPT/$TS.sql.gz.partial"')
         dump = _pos(self.text, "mariadb-dump")
@@ -137,11 +144,19 @@ class PostUpdateTest(unittest.TestCase):
         ]
         self.assertEqual(order, sorted(order))
 
-    def test_deploy_mode_cleared_only_when_content_is_a_deploy(self) -> None:
-        self.assertIn("deploy_flag_is_ours() {", self.text)
+    def test_deploy_mode_cleared_only_when_it_carries_this_runs_id(self) -> None:
+        self.assertIn("deploy_flag_is_this_run() {", self.text)
         clear = _pos(self.text, 'rm -f "$FLAGS/deploy-mode"')
-        self.assertLess(_pos(self.text, "if deploy_flag_is_ours; then"), clear)
-        self.assertIn("fail deploy-mode-human-hold", self.text)
+        self.assertLess(_pos(self.text, "if deploy_flag_is_this_run; then"), clear)
+        self.assertIn("fail deploy-mode-not-this-run", self.text)
+
+    def test_a_plain_deploy_prefix_is_not_enough_to_clear(self) -> None:
+        # An earlier failed deploy also starts "deploy ", so the prefix alone must never clear the hold.
+        self.assertNotIn("deploy_flag_is_ours", self.text)
+        self.assertNotIn("'deploy '*) return 0", self.text)
+        self.assertIn('"deploy "*" run=$RUN_ID") return 0', self.text)
+        self.assertIn('RUN_ID=$(head -n 1 "$FLAGS/deploy-run"', self.text)
+        self.assertIn("'' | *[!0-9a-f]*) RUN_ID='' ;;", self.text)
 
     def test_failure_leaves_flag_logs_one_line_and_exits_1(self) -> None:
         self.assertIn("deploy-mode left set", self.text)

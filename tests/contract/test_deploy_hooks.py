@@ -180,8 +180,9 @@ class DeployHooksTest(ContractTest):
     # tests
 
     def test_bad_bundle_hash_fails_closed(self) -> None:
+        # A real pre-update first, so the hold carries this run's id.
+        self._check("pre-update before the bad-label run exits 0", 0, self._hook("pre-update.sh").returncode)
         before = self._bundle_snapshot()
-        (FLAGS / "deploy-mode").write_text("deploy 20261206T000000Z\n", encoding="utf-8")
         log_before = _read_text(DEPLOY_LOG).count("post-update FAILED")
         wrong = "0" * 64
         done = self._hook("post-update.sh", env={"CIMWIKI_BUNDLE_SHA256": wrong})
@@ -191,6 +192,25 @@ class DeployHooksTest(ContractTest):
                     True, (FLAGS / "deploy-mode").is_file())
         self._check("one deploy.log line for the failure",
                     log_before + 1, _read_text(DEPLOY_LOG).count("post-update FAILED"))
+
+    def test_earlier_failed_hold_is_not_cleared_by_a_later_success(self) -> None:
+        # Run A: pre-update sets the hold, post-update fails on a bad label and the hold stays.
+        self._check("run A pre-update exits 0", 0, self._hook("pre-update.sh").returncode)
+        failed = self._hook("post-update.sh", env={"CIMWIKI_BUNDLE_SHA256": "0" * 64})
+        self._check("run A post-update exits non-zero", True, failed.returncode != 0)
+        held = _read_text(FLAGS / "deploy-mode")
+        self._check("run A left its own marker in deploy-mode", True,
+                    held.startswith("deploy ") and " run=" in held)
+        log_before = _read_text(DEPLOY_LOG).count("post-update FAILED")
+        # Run B: a normal pre-update and a post-update that would succeed, except for the earlier hold.
+        self._check("run B pre-update exits 0", 0, self._hook("pre-update.sh").returncode)
+        self._check("run B pre-update keeps the hold of run A", held, _read_text(FLAGS / "deploy-mode"))
+        done = self._hook("post-update.sh")
+        self._check("run B post-update exits non-zero", True, done.returncode != 0)
+        self._check("run A hold stays after run B succeeds", held, _read_text(FLAGS / "deploy-mode"))
+        self._check("one deploy.log line for run B", log_before + 1, _read_text(DEPLOY_LOG).count("post-update FAILED"))
+        self._check("the line names deploy-mode-not-this-run", True,
+                    "step=deploy-mode-not-this-run" in _read_text(DEPLOY_LOG).splitlines()[-1])
 
     def test_z_checkpoint_then_restore_brings_a_page_back(self) -> None:
         title = self.unique_title("", "DeployHook")

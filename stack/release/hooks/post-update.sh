@@ -5,6 +5,7 @@
 # Exit 0: release in place, or read-only is set (nothing written). Non-zero: deploy-mode stays set
 # (edits paused, reads served), and one line is appended to /cimwiki/logs/deploy.log with the failed
 # step and the first 400 characters of that step's own output. No rollback here.
+# deploy-mode is cleared only when it carries this run's id (see pre-update.sh and deploy-run).
 set -eu
 
 # Serialise the body with flock. The variable stops the re-exec from looping.
@@ -26,9 +27,18 @@ as_web() {
 	fi
 }
 
-deploy_flag_is_ours() {
+# This run's id, written by pre-update.sh in the flags volume (deploy-run). Empty when it is missing.
+RUN_ID=$(head -n 1 "$FLAGS/deploy-run" 2>/dev/null || true)
+case "$RUN_ID" in
+'' | *[!0-9a-f]*) RUN_ID='' ;;
+esac
+
+# True only when deploy-mode carries this run's marker: "deploy <TS> run=<id>". A hold from an earlier
+# failed deploy has another id, so a later success does not clear it.
+deploy_flag_is_this_run() {
+	[ -n "$RUN_ID" ] || return 1
 	case "$(head -n 1 "$FLAGS/deploy-mode" 2>/dev/null || true)" in
-	'deploy '*) return 0 ;;
+	"deploy "*" run=$RUN_ID") return 0 ;;
 	*) return 1 ;;
 	esac
 }
@@ -107,13 +117,14 @@ else
 	echo "post-update: CIMWIKI_HEALTH_IMAGE unset; image health check skipped"
 fi
 
-# (5) Clear the pause only when this deploy set it. A human hold is left in place and the run fails.
+# (5) Clear the pause only when this run set it. Any other hold (a human's, or one left by an earlier failed
+# deploy) is left in place and this run fails.
 if [ -e "$FLAGS/deploy-mode" ]; then
-	if deploy_flag_is_ours; then
+	if deploy_flag_is_this_run; then
 		rm -f "$FLAGS/deploy-mode"
 		echo "post-update: deploy-mode cleared"
 	else
-		fail deploy-mode-human-hold
+		fail deploy-mode-not-this-run
 	fi
 fi
 
