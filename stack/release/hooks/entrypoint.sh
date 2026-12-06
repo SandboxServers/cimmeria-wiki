@@ -5,9 +5,36 @@
 set -eu
 
 LOGS=/cimwiki/logs
+FLAGS=/cimwiki/flags
 mkdir -p "$LOGS" 2>/dev/null || true
 printf '%s entrypoint started post-update in background\n' \
 	"$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$LOGS/deploy.log" 2>/dev/null || true
+
+# A start while a hold is set is logged once more, so a restart during a hold can be told from a normal start.
+# Only hex run ids are written ('-' otherwise). The human flag's text is never copied. Best effort.
+hex_or_dash() {
+	case "$1" in
+	''|*[!0-9a-f]*) printf '%s' '-' ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+if [ -e "$FLAGS/deploy-mode" ]; then
+	MODE=$(head -n 1 "$FLAGS/deploy-mode" 2>/dev/null || true)
+	NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+	case "$MODE" in
+	'deploy '*)
+		FID=-
+		case "$MODE" in *' run='*) FID=$(hex_or_dash "${MODE##*' run='}") ;; esac
+		DRUN=$(head -n 1 "$FLAGS/deploy-run" 2>/dev/null || true)
+		DID=$(hex_or_dash "$DRUN")
+		printf '%s entrypoint restart during hold flag=deploy run=%s deploy-run=%s\n' \
+			"$NOW" "$FID" "$DID" >> "$LOGS/deploy.log" 2>/dev/null || true
+		;;
+	*)
+		printf '%s entrypoint restart during hold flag=human\n' "$NOW" >> "$LOGS/deploy.log" 2>/dev/null || true
+		;;
+	esac
+fi
 
 /cimwiki/hooks/post-update.sh &
 

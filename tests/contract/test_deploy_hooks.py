@@ -303,6 +303,25 @@ class DeployHooksTest(ContractTest):
         self._check("no deploy-mode written under read-only", False, (FLAGS / "deploy-mode").exists())
         self._check("no checkpoint written under read-only", set(), _checkpoint_names() - before)
 
+    def test_restart_during_hold_is_logged_and_hold_cleared_after_health(self) -> None:
+        # WB-19a step 2: a container start while a deploy hold is set writes one restart line before the
+        # background post-update runs. deploy-run holds the flag's id, so post-update clears the hold once
+        # health passes.
+        run_id = os.urandom(8).hex()
+        (FLAGS / "deploy-mode").write_text(f"deploy 20260101T000000Z run={run_id}\n", encoding="utf-8")
+        (FLAGS / "deploy-run").write_text(f"{run_id}\n", encoding="utf-8")
+        before = _read_text(DEPLOY_LOG).count("restart during hold")
+        self._start_web(self.image)
+        expected = f"restart during hold flag=deploy run={run_id} deploy-run={run_id}"
+        lines = [x for x in _read_text(DEPLOY_LOG).splitlines() if "restart during hold" in x]
+        self._check("the restart line is logged once", before + 1, len(lines))
+        self._check("the restart line names the flag run and deploy-run",
+                    True, bool(lines) and lines[-1].endswith(expected))
+        deadline = time.monotonic() + 300
+        while (FLAGS / "deploy-mode").exists() and time.monotonic() < deadline:
+            time.sleep(3)
+        self._check("deploy-mode is cleared once health passes", False, (FLAGS / "deploy-mode").exists())
+
     def test_json_compare_is_strict_in_the_image(self) -> None:
         # The install treats stored and baked JSON as equal only when the values are strictly equal, so a
         # value that merely loose-equals another ("1e3" and "1000", 0 and false) is a change. Run in the image.

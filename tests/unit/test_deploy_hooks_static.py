@@ -45,6 +45,22 @@ class HookFilesTest(unittest.TestCase):
         self.assertRegex(text, r'exec docker-php-entrypoint "\$@"')
         self.assertLess(_pos(text, "post-update.sh &"), _pos(text, "exec docker-php-entrypoint"))
 
+    def test_entrypoint_logs_restart_during_hold_before_post_update(self) -> None:
+        # WB-19a step 2: a start while deploy-mode exists writes one line, before post-update starts.
+        text = _read(ENTRY)
+        self.assertIn('if [ -e "$FLAGS/deploy-mode" ]; then', text)
+        self.assertLess(_pos(text, 'if [ -e "$FLAGS/deploy-mode" ]; then'), _pos(text, "restart during hold"))
+        self.assertLess(_pos(text, "restart during hold"), _pos(text, "post-update.sh &"))
+        self.assertIn("entrypoint restart during hold flag=human", text)
+        # Best effort: the deploy-mode line ends with the same "|| true" guard as the start line.
+        self.assertRegex(text, r'restart during hold flag=deploy run=%s deploy-run=%s\\n\' \\\n\t\t\t"\$NOW" "\$FID" "\$DID" >> "\$LOGS/deploy\.log" 2>/dev/null \|\| true')
+        # Only hex ids reach the log: both ids go through the hex check, and the log arguments are never the flag text.
+        self.assertIn("*[!0-9a-f]*) printf '%s' '-' ;;", text)
+        self.assertRegex(text, r'FID=\$\(hex_or_dash "\$\{MODE##\*\' run=\'\}"\)')
+        self.assertRegex(text, r'DID=\$\(hex_or_dash "\$DRUN"\)')
+        self.assertNotRegex(text, r'"\$MODE"\s*(>>|\\)')
+        self.assertNotIn('"$NOW" "$MODE"', text)
+
 
 class PreUpdateTest(unittest.TestCase):
     def setUp(self) -> None:
