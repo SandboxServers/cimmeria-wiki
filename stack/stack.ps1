@@ -352,7 +352,8 @@ function Invoke-Down {
         $placeholder = ($null -ne (Get-OverrideFile)) -and -not (Test-Path -LiteralPath $RegistryEnvPath -PathType Leaf)
         if ($placeholder) { $env:REG_PORT = '1' }
         try {
-            Invoke-ComposeRaw @('down', '-v', '--rmi', 'local') | Out-Host
+            # --profile '*' brings profile services (the bystander) into the down, so none of them survives it.
+            Invoke-ComposeRaw @('--profile', '*', 'down', '-v', '--rmi', 'local') | Out-Host
         } finally {
             $env:REG_PORT = $savedPort
         }
