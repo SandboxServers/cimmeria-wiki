@@ -21,5 +21,5 @@ This repository has no build lane. The checks are `tools/ci/check-repo.ps1` and 
 ## Never
 
 - `git stash`, `git worktree prune`, `git push --force`.
-- Any step that publishes to the live wiki. Publishing is the publisher script's job, against an approved hash.
+- Any step that publishes to the live wiki. Publishing is the publisher script's job, against the base revision.
 - Committing a secret, a token, an IP address other than loopback, or an account name. Run the scan in `check-repo.ps1` first.
