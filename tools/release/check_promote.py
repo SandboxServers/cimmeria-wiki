@@ -76,7 +76,9 @@ def problems(manifest: dict, digest: str, labels: dict) -> list[str]:
     _check_label(found, labels, LABEL_DATA, _get(manifest, "data_export", "sha256"), "data_export sha256")
 
     needs = manifest.get("needs_update_php")
-    if isinstance(needs, bool):
+    if not isinstance(needs, bool):
+        found.append(f"manifest needs_update_php must be a JSON boolean, got {needs!r}")
+    else:
         expected_needs = "true" if needs else "false"
         if labels.get(LABEL_NEEDS_UPDATE) != expected_needs:
             found.append(

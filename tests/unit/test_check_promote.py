@@ -93,6 +93,18 @@ class ProblemsTest(unittest.TestCase):
         labels["org.cimwiki.needs-update-php"] = "true"
         self.assertEqual(checker.problems(manifest, DIGEST, labels), [])
 
+    def test_non_bool_needs_update_is_one_explicit_problem(self) -> None:
+        for value in ("true", 1, None):
+            with self.subTest(value=value):
+                manifest = _manifest()
+                manifest["needs_update_php"] = value
+                labels = _labels()
+                labels["org.cimwiki.needs-update-php"] = "true"
+                found = checker.problems(manifest, DIGEST, labels)
+                self.assertEqual(len(found), 1)
+                self.assertIn("needs_update_php", found[0])
+                self.assertIn("boolean", found[0])
+
     def test_source_commit_mismatch_is_one_problem(self) -> None:
         labels = _labels()
         labels["org.cimwiki.source-commit"] = "9" * 40
