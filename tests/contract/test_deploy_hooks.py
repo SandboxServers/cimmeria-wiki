@@ -85,6 +85,13 @@ def _checkpoint_names() -> set[str]:
     return {p.name for p in CHECKPOINTS.iterdir() if CHECKPOINT_RE.match(p.name)}
 
 
+def _tmp_dumps(project: str) -> list[str]:
+    """Raw dump files under /tmp in the web container, as full paths (sorted)."""
+    done = _run(_compose(project, "exec", "-T", "web", "sh", "-c",
+                         "ls -1 /tmp/cimwiki-dump-* 2>/dev/null || true"))
+    return sorted(line.strip() for line in done.stdout.splitlines() if line.strip())
+
+
 class DeployHooksTest(ContractTest):
     observations: list[dict] = []
 
@@ -311,9 +318,11 @@ class DeployHooksTest(ContractTest):
         self._check("no checkpoint written under read-only", set(), _checkpoint_names() - before)
 
     def test_killed_dump_leaves_no_partial_and_keep_three_holds(self) -> None:
-        # WB-19a step 3. A pre-update killed during its dump leaves partial files in the checkpoint directory.
-        # The kill is simulated by planting the two partials such a run leaves (raw and gzip): a dump of the
-        # test database is too quick to kill reliably. The next pre-update removes them, and keep-3 still holds.
+        # WB-19a step 3. A pre-update killed during its dump leaves the partial files in the checkpoint directory
+        # and a raw dump in /tmp (older hook builds). A kill cannot be timed reliably, so the run is made to fail
+        # in its dump step instead: the dump gets a wrong database password. The planted files are removed only
+        # by the start-of-run cleanup, because a failed run exits before the end of the script, where an older
+        # hook removed partials on success. Keep-3 still holds.
         for _ in range(4):
             if len(_checkpoint_names()) >= 3:
                 break
@@ -323,10 +332,20 @@ class DeployHooksTest(ContractTest):
         CHECKPOINTS.mkdir(parents=True, exist_ok=True)
         for name in ("20250101T000000Z.sql.partial", "20250101T000000Z.sql.gz.partial"):
             (CHECKPOINTS / name).write_bytes(b"partial")
-        done = self._hook("pre-update.sh")
-        self._check("pre-update after a killed run exits 0", 0, done.returncode)
+        stale_dump = "/tmp/cimwiki-dump-20250101T000000Z.sql"
+        planted = _compose(self.stack.project, "exec", "-T", "web", "sh", "-c", f"printf partial > {stale_dump}")
+        self._check("stale /tmp dump planted in the web container", 0, _run(planted).returncode)
+        self._check("stale /tmp dump is present before the run", [stale_dump], _tmp_dumps(self.stack.project))
+        dump_fails = _read_text(DEPLOY_LOG).count("pre-update FAILED step=dump")
+        wrong = {"CIMWIKI_DB_PASSWORD": "wrong-password-for-contract-test"}
+        done = self._hook("pre-update.sh", env=wrong)
+        self._check("pre-update with a failing dump exits 75", 75, done.returncode)
+        self._check("the failing run logs one dump failure", dump_fails + 1,
+                    _read_text(DEPLOY_LOG).count("pre-update FAILED step=dump"))
+        self._check("the failed run removes the deploy-mode it wrote", False, (FLAGS / "deploy-mode").exists())
         leftovers = sorted(p.name for p in CHECKPOINTS.glob("*.partial"))
         self._check("the killed run's partial files are removed", [], leftovers)
+        self._check("the stale /tmp dump is removed", [], _tmp_dumps(self.stack.project))
         self._check("keep-3 holds with complete checkpoints", 3, len(_checkpoint_names()))
 
     def test_restart_during_hold_is_logged_and_hold_cleared_after_health(self) -> None:

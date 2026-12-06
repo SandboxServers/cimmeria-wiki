@@ -82,6 +82,8 @@ mkdir -p "$CKPT" "$LOGS" 2>/dev/null || fail mkdir
 # A pre-update killed during its dump leaves its own partial files (raw and gzip) in the checkpoint directory.
 # Only this hook's own name pattern is removed, and only when a new run starts. Complete checkpoints are untouched.
 rm -f "$CKPT"/[0-9]*T[0-9]*Z.sql.partial "$CKPT"/[0-9]*T[0-9]*Z.sql.gz.partial
+# A raw dump left in /tmp by a killed run of an earlier hook build is removed the same way, at the start of a run.
+rm -f /tmp/cimwiki-dump-*.sql
 
 # This run's marker. The old container cannot pass it to the new one, so it goes in the flags volume:
 # deploy-run holds the id, and the flag carries it. post-update clears only a flag with its own id.

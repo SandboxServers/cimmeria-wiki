@@ -109,12 +109,17 @@ class PreUpdateTest(unittest.TestCase):
 
     def test_stale_partial_dumps_are_removed_at_start_and_the_raw_dump_stays_in_checkpoints(self) -> None:
         # WB-19a step 3: a killed run's partial files go at the start of the next run, matched on this hook's
-        # own name pattern only. The raw dump is in the checkpoint directory, not a /tmp file that nothing removes.
+        # own name pattern only. The raw dump is in the checkpoint directory, and a raw dump left in /tmp by an
+        # older build is removed at the same start-of-run point, before any step can fail.
         clean = _pos(self.text, 'rm -f "$CKPT"/[0-9]*T[0-9]*Z.sql.partial')
+        tmp_clean = _pos(self.text, "rm -f /tmp/cimwiki-dump-*.sql")
         self.assertLess(_pos(self.text, "mkdir -p \"$CKPT\""), clean)
-        self.assertLess(clean, _pos(self.text, "mariadb-dump"))
+        self.assertLess(clean, tmp_clean)
+        self.assertLess(tmp_clean, _pos(self.text, "RUN_ID=$(od"))
+        self.assertLess(tmp_clean, _pos(self.text, "mariadb-dump"))
         self.assertIn('RAW="$CKPT/$TS.sql.partial"', self.text)
-        self.assertNotIn("/tmp/cimwiki-dump", self.text)
+        self.assertNotIn('RAW="/tmp/', self.text)
+        self.assertEqual(self.text.count("/tmp/cimwiki-dump"), 1)
         self.assertNotRegex(self.text, r'rm -f "\$CKPT"/\*\.partial')
 
     def test_dump_flags_and_timestamp_name(self) -> None:
