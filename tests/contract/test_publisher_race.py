@@ -59,7 +59,7 @@ def _merge_answer(entries: list[dict], merged_sha: str, sent_sha: str) -> str:
 
 
 def _obs(name: str, expected, actual, ok: bool | None = None) -> dict:
-    return {"name": name, "expected": expected, "actual": actual,
+    return {"name": name, "expected": str(expected), "actual": str(actual),
             "ok": (expected == actual) if ok is None else ok}
 
 
@@ -284,7 +284,6 @@ class PublisherRaceTests(ContractTest):
             actual = self._refusal(call)
             moved = self._revid(title) != before
             observations.append({"name": name, "expected": expected, "actual": actual,
-                                 "moved": moved,
                                  "ok": actual == expected and moved == want_allow})
             return int(self._revid(title) or 0)
 
