@@ -53,6 +53,8 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
       - name: Stage release layer (same layout as release.ps1 build)
         id: stage
+        env:
+          NEEDS_UPDATE_PHP: ${{ inputs.needs_update_php }}
         run: |
           stage="$RUNNER_TEMP/release-layer"
           rm -rf "$stage"
@@ -76,6 +78,7 @@ jobs:
             echo "bundle_sha=$(sha256sum "$stage/bundle.json" | cut -d' ' -f1)"
             echo "data_sha=$(sha256sum "$stage/data-export.json" | cut -d' ' -f1)"
             echo "data_version=$(jq -r .version "$stage/data-export.json")"
+            echo "needs_update_php=$NEEDS_UPDATE_PHP"
           } >> "$GITHUB_OUTPUT"
       - name: Build and push release layer by digest
         id: release
@@ -91,7 +94,7 @@ jobs:
             BUNDLE_SHA256=${{ steps.stage.outputs.bundle_sha }}
             DATA_SHA256=${{ steps.stage.outputs.data_sha }}
             DATA_VERSION=${{ steps.stage.outputs.data_version }}
-            NEEDS_UPDATE_PHP=${{ inputs.needs_update_php }}
+            NEEDS_UPDATE_PHP=${{ steps.stage.outputs.needs_update_php }}
             SOURCE_COMMIT=${{ github.sha }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
       - name: Write release.yml inputs to job summary

@@ -1,8 +1,8 @@
 """Ed25519 signing for manifests (contract C6, WB-08).
 
 P0 uses a local key pair (TrustConfig kind "ed25519-local"). Keys are passed in as PEM
-bytes and never stored by this module. kind "sigstore-keyless" is reserved for W3 and
-raises NotImplementedError until then.
+bytes and never stored by this module. Keyless (sigstore) verification is done by the
+cosign CLI in release.yml, not here: verify_signature raises NotImplementedError for it.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ class SignatureError(Exception):
 
 @dataclass
 class TrustConfig:
-    """Who may sign. kind is "ed25519-local" (P0) or "sigstore-keyless" (W3, not yet built)."""
+    """Who may sign. kind is "ed25519-local" (P0) or "sigstore-keyless" (checked by cosign in CI)."""
 
     kind: str
     public_key_pem: bytes | None = None
@@ -55,7 +55,7 @@ def sign_ed25519(payload: bytes, private_key_pem: bytes) -> bytes:
 def verify_signature(payload: bytes, signature: bytes, trust: TrustConfig) -> None:
     """Raise SignatureError unless signature is a valid Ed25519 signature of payload."""
     if trust.kind == "sigstore-keyless":
-        raise NotImplementedError("D-WB2: W3 implements keyless verification")
+        raise NotImplementedError("D-WB2: keyless verification runs with the cosign CLI in release.yml, not in Python")
     if trust.kind != "ed25519-local":
         raise SignatureError(f"unknown trust kind: {trust.kind!r}")
     if not trust.public_key_pem:
