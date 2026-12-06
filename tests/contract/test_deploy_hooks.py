@@ -405,6 +405,8 @@ class DeployHooksTest(ContractTest):
         # The copy lives in the container layer and would make the later tests' post-update refuse (the image
         # label no longer matches the data file), so cleanup recreates web from the v2 image, which drops it.
         # The first install writes one revision per record, and the second writes nothing and does not refuse.
+        # Not shown: that reverting steps 4 and 5 makes this test fail. It was not run against the reverted code.
+        # The revert guard for the comparison rule is test_json_compare_is_strict_in_the_image.
         self.addCleanup(self._start_web, self.image)
         fixture = ROOT / "tests" / "fixtures" / "release" / "numeric-forms.json"
         data = json.loads(fixture.read_text(encoding="utf-8"))
