@@ -7,10 +7,17 @@ The SHA-256 in the edit summary is the publisher's own hash of the text it sent.
 approval. expected_sha256 is an optional integrity check of the file the caller hands over.
 
 Order of checks: decode and normalize, pst, hash, retry scan, base, before_save, edit, verify.
+
+Post-save verify (WB-11 ruling b): every model except JSON compares the re-read text byte for
+byte against the sent text (SHA-256). JSON pages (the Review namespace, 3024, is CONTENT_MODEL_JSON
+in LocalSettings.php) compare semantically, json.loads(sent) == json.loads(stored), because
+MediaWiki re-serializes JSON content on save. Invalid JSON on either side refuses with "hash".
+Wikitext is never compared semantically.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Callable
 
@@ -18,6 +25,7 @@ from wikilib.mwapi import ApiError, MwApi, sha256_text
 
 PST_MARKERS = ("~~~", "subst:", "safesubst:")
 FAULT_TIMEOUT_AFTER_SEND = "timeout-after-send"
+JSON_PREFIX = "review:"  # namespace 3024, content model JSON (Issue 27, LocalSettings.php)
 
 
 class PublishRefused(Exception):
@@ -38,6 +46,21 @@ class PublishResult:
 def normalize(text: str) -> str:
     """Convert CRLF to LF, then strip trailing whitespace."""
     return text.replace("\r\n", "\n").rstrip()
+
+
+def _is_json_model(title: str) -> bool:
+    """True for titles in the JSON content-model namespace (the first letter is case-folded)."""
+    return title[: len(JSON_PREFIX)].lower() == JSON_PREFIX
+
+
+def _same_content(title: str, sent: str, stored: str, digest: str) -> bool:
+    """Compare the re-read text with what was sent. JSON is semantic; every other model is bytes."""
+    if _is_json_model(title):
+        try:
+            return json.loads(sent) == json.loads(stored)
+        except ValueError:
+            return False
+    return sha256_text(stored) == digest
 
 
 def _tag(sha256: str, base_revid: int | None) -> str:
@@ -97,6 +120,6 @@ def publish(api: MwApi, title: str, artifact: bytes, base_revid: int | None, *,
     if fault == FAULT_TIMEOUT_AFTER_SEND:
         raise TimeoutError("publish: simulated timeout after the edit was sent")
     saved_revid, saved_text = api.latest(title)
-    if saved_revid is None or saved_text is None or sha256_text(saved_text) != digest:
+    if saved_revid is None or saved_text is None or not _same_content(title, text, saved_text, digest):
         raise PublishRefused("hash")
     return PublishResult("published", int(saved_revid), digest)

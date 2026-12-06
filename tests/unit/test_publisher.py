@@ -8,7 +8,7 @@ from __future__ import annotations
 import unittest
 
 from wikilib.mwapi import ApiError, sha256_text
-from wikilib.publisher import PublishRefused, publish, normalize
+from wikilib.publisher import PublishRefused, _is_json_model, publish, normalize
 
 TITLE = "Agent:Sample"
 PUBLISHER = "P0 publisher"
@@ -217,6 +217,58 @@ class PublishArtifactTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             publish(api, TITLE, b"\xff\xfe bad", 101)
         self.assertEqual(api.calls, [])
+
+
+JSON_TITLE = "Review:Sample"
+JSON_SENT = '{"a":1,"b":[1,2]}'
+
+
+def _json_fresh() -> FakeApi:
+    api = FakeApi()
+    api.add(JSON_TITLE, '{"a": 0}', user="human")
+    return api
+
+
+class JsonPostSaveTest(unittest.TestCase):
+    """WB-11 ruling b: JSON pages compare semantically after save, wikitext stays byte-exact."""
+
+    def test_json_equal_with_different_whitespace_and_key_order_passes(self) -> None:
+        api = _json_fresh()
+        api.rewrite_saved = '{\n  "b": [1, 2],\n  "a": 1\n}'
+        result = publish(api, JSON_TITLE, JSON_SENT.encode("utf-8"), 101)
+        self.assertEqual(result.status, "published")
+        self.assertEqual(api.edits(), 1)
+        self.assertEqual(api.pages[JSON_TITLE][-1]["text"], api.rewrite_saved)
+
+    def test_json_with_different_values_is_refused(self) -> None:
+        api = _json_fresh()
+        api.rewrite_saved = '{"a":2,"b":[1,2]}'
+        with self.assertRaises(PublishRefused) as caught:
+            publish(api, JSON_TITLE, JSON_SENT.encode("utf-8"), 101)
+        self.assertEqual(caught.exception.reason, "hash")
+        self.assertEqual(api.edits(), 1)
+
+    def test_json_sent_text_that_is_not_json_is_refused_after_save(self) -> None:
+        api = _json_fresh()
+        api.rewrite_saved = "not json at all"
+        with self.assertRaises(PublishRefused) as caught:
+            publish(api, JSON_TITLE, b"not json", 101)
+        self.assertEqual(caught.exception.reason, "hash")
+
+    def test_wikitext_whitespace_difference_is_refused_bytewise(self) -> None:
+        api = FakeApi()
+        api.add(TITLE, "Old text", user="human")
+        api.rewrite_saved = '{ "a": 1 }'
+        with self.assertRaises(PublishRefused) as caught:
+            publish(api, TITLE, b'{"a":1}', 101)
+        self.assertEqual(caught.exception.reason, "hash")
+        self.assertEqual(api.edits(), 1)
+
+    def test_json_model_prefix_is_case_folded_and_wikitext_prefix_is_not(self) -> None:
+        self.assertTrue(_is_json_model("review:Sample"))
+        self.assertTrue(_is_json_model("Review:Sample"))
+        self.assertFalse(_is_json_model("Agent:Sample"))
+        self.assertFalse(_is_json_model("Reviewer:Sample"))
 
 
 if __name__ == "__main__":
