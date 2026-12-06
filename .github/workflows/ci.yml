@@ -28,6 +28,9 @@ jobs:
           for check in tools/ci/check_*.py; do
             python "$check"
           done
+      - name: Repository check (PowerShell 7)
+        shell: pwsh
+        run: ./tools/ci/check-repo.ps1
       - name: PHP syntax
         run: |
           docker run --rm -v "$PWD:/src" -w /src php:8.3-cli \
