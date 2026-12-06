@@ -7,6 +7,7 @@
 #   release.ps1 promote -Version v1|v2 [-ManifestPath <f> -SigPath <f>]
 # promote refuses on any failure and moves :live only after every check passes.
 # BASE must be a digest-pinned local reference. -AllowTagBase builds from the mutable tag and records pinned=false.
+# A digest base that does not build locally falls back to the local tag, pinned=false, build.log keeps the failure.
 # The two path options exist for the contract test (tampered manifest, label mismatch).
 # Keys, manifests and build contexts live in stack/state/ (gitignored). No secret is printed.
 [CmdletBinding()]
@@ -186,19 +187,39 @@ function Invoke-Build {
 
     $port = Get-RegistryPort
     $ref = "127.0.0.1:$port/$($Repo):$Version"
-    $buildArgs = @(
-        'build', '-f', (Join-Path $dir 'Dockerfile.release'), '-t', $ref,
-        '--build-arg', "BASE=$base",
-        '--build-arg', "PROBE=$probe",
-        '--build-arg', "BUNDLE_SHA256=$bundleSha",
-        '--build-arg', "DATA_SHA256=$dataSha",
-        '--build-arg', "DATA_VERSION=$Version",
-        '--build-arg', "NEEDS_UPDATE_PHP=$needs",
-        '--build-arg', "SOURCE_COMMIT=$commit",
-        $dir
-    )
-    $built = Invoke-Native 'docker' $buildArgs
-    if ($built.Code -ne 0) { $built.Out | Select-Object -Last 30 | Out-Host; throw "docker build failed for $Version" }
+    # Output of every failed attempt goes to build.log beside build.json, so the reason is kept.
+    $buildLog = Join-Path $dir 'build.log'
+    function Get-BuildArgs([string]$BaseRef) {
+        return @(
+            'build', '-f', (Join-Path $dir 'Dockerfile.release'), '-t', $ref,
+            '--build-arg', "BASE=$BaseRef",
+            '--build-arg', "PROBE=$probe",
+            '--build-arg', "BUNDLE_SHA256=$bundleSha",
+            '--build-arg', "DATA_SHA256=$dataSha",
+            '--build-arg', "DATA_VERSION=$Version",
+            '--build-arg', "NEEDS_UPDATE_PHP=$needs",
+            '--build-arg', "SOURCE_COMMIT=$commit",
+            $dir
+        )
+    }
+    $buildFallback = $null
+    $built = Invoke-Native 'docker' (Get-BuildArgs $base)
+    if ($built.Code -ne 0) {
+        Write-Utf8 $buildLog (($built.Out -join "`n") + "`n")
+        if (-not $basePinned) { $built.Out | Select-Object -Last 30 | Out-Host; throw "docker build failed for $Version (output in build.log)" }
+        # Local-only fallback (WB-18b ruling): the digest form does not build on this host, so the mutable tag of
+        # the same local web image is used and the release is recorded as pinned=false. CI stays digest-pinned.
+        $buildFallback = "digest base $base did not build locally (output in build.log); tag base $webImage used"
+        Write-Output "build note: $buildFallback"
+        $base = $webImage
+        $basePinned = $false
+        $built = Invoke-Native 'docker' (Get-BuildArgs $base)
+        if ($built.Code -ne 0) {
+            Add-Content -LiteralPath $buildLog -Value (($built.Out -join "`n") + "`n")
+            $built.Out | Select-Object -Last 30 | Out-Host
+            throw "docker build failed for $Version with the digest and the tag base (output in build.log)"
+        }
+    }
     $pushed = Invoke-Native 'docker' @('push', $ref)
     if ($pushed.Code -ne 0) { $pushed.Out | Select-Object -Last 20 | Out-Host; throw "docker push failed for $Version" }
     $digest = Get-PushDigest $pushed.Out
@@ -206,7 +227,7 @@ function Invoke-Build {
     $record = [ordered]@{
         version = $Version; ref = $ref; digest = $digest; base = $base; source_commit = $commit
         bundle_sha256 = $bundleSha; data_sha256 = $dataSha; data_version = $Version
-        needs_update_php = ($needs -eq 'true'); pinned = $basePinned
+        needs_update_php = ($needs -eq 'true'); pinned = $basePinned; base_fallback = $buildFallback
     }
     Write-Utf8 (Join-Path $dir 'build.json') ((ConvertTo-Json -Depth 4 $record) + "`n")
     $pinnedText = $basePinned.ToString().ToLowerInvariant()
