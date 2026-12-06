@@ -106,7 +106,9 @@ class ManifestRoundTripTest(unittest.TestCase):
         trust = TrustConfig(kind="sigstore-keyless")
         with self.assertRaises(NotImplementedError) as ctx:
             verify_manifest(data, b"\x00" * 64, trust)
-        self.assertIn("D-WB2: W3 implements keyless verification", str(ctx.exception))
+        self.assertIn(
+            "D-WB2: keyless verification runs with the cosign CLI in release.yml, not in Python",
+            str(ctx.exception))
 
 
 class ManifestCliTest(unittest.TestCase):

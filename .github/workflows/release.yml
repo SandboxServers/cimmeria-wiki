@@ -3,40 +3,54 @@ name: release
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "release: sign, verify and promote a new manifest. rollback: promote the earlier release named by tag"
+        required: false
+        type: choice
+        default: release
+        options:
+          - release
+          - rollback
       tag:
-        description: "Release tag to attach the signed manifest to"
+        description: "Release tag to attach the signed manifest to (rollback: the earlier release to promote)"
         required: true
         type: string
       image_digest:
-        description: "Image digest from the image workflow run, sha256:<64 hex>"
-        required: true
+        description: "Release-layer image digest from the image workflow summary, sha256:<64 hex> (release mode)"
+        required: false
+        type: string
+      source_commit:
+        description: "Commit the image was built from, 40 lowercase hex (release mode)"
+        required: false
         type: string
       mediawiki_version:
-        description: "MediaWiki version shipped in the image"
-        required: true
+        description: "MediaWiki version shipped in the image (release mode)"
+        required: false
         type: string
       extensions:
-        description: 'JSON object of extension name to 40-hex commit, e.g. {"Name":"<commit>"}'
-        required: true
+        description: 'JSON object of extension name to 40-hex commit, e.g. {"Name":"<commit>"} (release mode)'
+        required: false
         type: string
       bundle:
-        description: 'JSON object {"sha256": "<64 hex>", "path": "<path>"} for the bundle'
-        required: true
+        description: 'JSON object {"sha256": "<64 hex>", "path": "<path>"} for the bundle (release mode)'
+        required: false
         type: string
       data_export:
-        description: 'JSON object {"version": "<str>", "sha256": "<64 hex>", "path": "<path>"}'
-        required: true
+        description: 'JSON object {"version": "<str>", "sha256": "<64 hex>", "path": "<path>"} (release mode)'
+        required: false
         type: string
       needs_update_php:
-        description: "Whether this release needs update.php run after deploy"
-        required: true
+        description: "Whether this release needs update.php run after deploy (release mode)"
+        required: false
         type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
   # Holds id-token: write (keyless signing). Never holds contents: write.
   manifest:
+    if: ${{ inputs.mode == 'release' }}
     permissions:
       contents: read
       packages: read
@@ -51,6 +65,31 @@ jobs:
             echo "::error::release runs from main only (ref: $GIT_REF)" >&2
             exit 1
           fi
+      - name: Check release inputs
+        env:
+          IMAGE_DIGEST: ${{ inputs.image_digest }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          MEDIAWIKI_VERSION: ${{ inputs.mediawiki_version }}
+          EXTENSIONS_JSON: ${{ inputs.extensions }}
+          BUNDLE_JSON: ${{ inputs.bundle }}
+          DATA_EXPORT_JSON: ${{ inputs.data_export }}
+        run: |
+          fail=0
+          for name in IMAGE_DIGEST SOURCE_COMMIT MEDIAWIKI_VERSION EXTENSIONS_JSON BUNDLE_JSON DATA_EXPORT_JSON; do
+            if [ -z "${!name}" ]; then
+              echo "::error::release input $name is empty" >&2
+              fail=1
+            fi
+          done
+          if ! [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::image_digest must be sha256:<64 lowercase hex>" >&2
+            fail=1
+          fi
+          if ! [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::source_commit must be 40 lowercase hex" >&2
+            fail=1
+          fi
+          exit "$fail"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -62,12 +101,11 @@ jobs:
       - name: Build manifest
         # Fields follow contract C6 (cimwiki-release/1) and WB-08's CLI: --out
         # writes canonical bytes, no signing here. Context values come from the
-        # run; image digest, MediaWiki version, extensions, bundle and data export
-        # are required dispatch inputs because no earlier step produces them.
+        # dispatch inputs, checked by "Check release inputs" above.
         env:
           PYTHONPATH: .
           RELEASE_TAG: ${{ inputs.tag }}
-          SOURCE_COMMIT: ${{ github.sha }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
           IMAGE_DIGEST: ${{ inputs.image_digest }}
           MEDIAWIKI_VERSION: ${{ inputs.mediawiki_version }}
           EXTENSIONS_JSON: ${{ inputs.extensions }}
@@ -90,7 +128,25 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign manifest (keyless)
         run: cosign sign-blob --yes --bundle manifest.json.bundle manifest.json
-      - name: Save signed manifest for the publish job
+      - name: Verify manifest against the pinned identity
+        run: |
+          cosign verify-blob \
+            --bundle manifest.json.bundle \
+            --certificate-identity "https://github.com/SandboxServers/cimmeria-wiki/.github/workflows/release.yml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            manifest.json
+      - name: Negative check (one changed byte must fail verification)
+        run: |
+          python3 -c 'import pathlib; p = pathlib.Path("manifest.json"); b = bytearray(p.read_bytes()); b[0] ^= 1; pathlib.Path("tampered.json").write_bytes(bytes(b))'
+          if cosign verify-blob \
+            --bundle manifest.json.bundle \
+            --certificate-identity "https://github.com/SandboxServers/cimmeria-wiki/.github/workflows/release.yml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            tampered.json; then
+            echo "::error::verify-blob accepted a manifest with one byte changed" >&2
+            exit 1
+          fi
+      - name: Save signed manifest for the publish and promote jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-manifest
@@ -101,6 +157,7 @@ jobs:
 
   # Holds contents: write (release assets) only. No id-token, no checkout.
   publish:
+    if: ${{ inputs.mode == 'release' }}
     needs: manifest
     permissions:
       contents: write
@@ -122,5 +179,80 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.inputs.tag }}
+          TAG: ${{ inputs.tag }}
         run: gh release upload "$TAG" manifest.json manifest.json.bundle --clobber
+
+  # Moves the mutable :live tag only, after the signature, the promote check and the
+  # label read all pass. Rollback mode runs without publish. No id-token here.
+  promote:
+    if: ${{ !cancelled() && (inputs.mode == 'rollback' || needs.publish.result == 'success') }}
+    needs: publish
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_REPO: ghcr.io/sandboxservers/cimmeria-wiki
+    steps:
+      - name: Require main
+        env:
+          GIT_REF: ${{ github.ref }}
+        run: |
+          if [ "$GIT_REF" != "refs/heads/main" ]; then
+            echo "::error::promote runs from main only (ref: $GIT_REF)" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch signed manifest (release mode)
+        if: ${{ inputs.mode == 'release' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-manifest
+      - name: Fetch signed manifest from the earlier release (rollback mode)
+        if: ${{ inputs.mode == 'rollback' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release download "$TAG" --pattern manifest.json --pattern manifest.json.bundle --clobber
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Verify manifest against the pinned identity
+        run: |
+          cosign verify-blob \
+            --bundle manifest.json.bundle \
+            --certificate-identity "https://github.com/SandboxServers/cimmeria-wiki/.github/workflows/release.yml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            manifest.json
+      - name: Read image digest from the verified manifest
+        run: |
+          DIGEST=$(jq -r .image.digest manifest.json)
+          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::manifest image.digest is not sha256:<64 lowercase hex>" >&2
+            exit 1
+          fi
+          echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Read image labels (single-platform config)
+        run: |
+          docker buildx imagetools inspect --format '{{json .Image.Config.Labels}}' "$IMAGE_REPO@$DIGEST" > labels.json
+          if ! jq -e 'type == "object"' labels.json > /dev/null; then
+            echo "::error::image has no single-platform config labels (index?)" >&2
+            exit 1
+          fi
+      - name: Promote check
+        run: python3 tools/release/check_promote.py --manifest manifest.json --digest "$DIGEST" --labels-json labels.json --repository "$IMAGE_REPO"
+      - name: Move :live to the verified digest
+        run: docker buildx imagetools create --tag "$IMAGE_REPO:live" "$IMAGE_REPO@$DIGEST"
+      - name: Confirm :live points at the digest
+        run: |
+          LIVE=$(docker buildx imagetools inspect "$IMAGE_REPO:live" --format '{{json .Manifest.Digest}}' | jq -r .)
+          if [ "$LIVE" != "$DIGEST" ]; then
+            echo "::error::live is $LIVE, expected $DIGEST" >&2
+            exit 1
+          fi
