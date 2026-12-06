@@ -238,10 +238,14 @@ class WatchtowerLocalTest(ContractTest):
             self.assertEqual(promoted.returncode, 0, _output(promoted)[-1000:])
             done = _watchtower_pass(self.project)
             self.assertEqual(done.returncode, 0, _output(done)[-1500:])
-            lines = [line for line in _output(done).splitlines() if LOG_RE.search(line)]
+            log = _output(done)
+            lines = [line for line in log.splitlines() if LOG_RE.search(line)]
             print("\nW3 watchtower lines (skip observation):")
             for line in lines:
                 print(line)
+            # The skip must be logged by Watchtower itself, not only inferred from the unchanged digest.
+            self.assertIn("Skipping container due to pre-update exit code 75", log, "Watchtower logged the exit 75 skip")
+            self.assertIn("read-only is set; update skipped", log, "the pre-update hook logged the read-only skip")
             self.assertEqual(_container_image(_service_id(self.project, "web")), web_before,
                              "web still runs v2's digest under read-only")
             self.assertEqual(_checkpoint_names(), checkpoints_before, "no new checkpoint under read-only")
