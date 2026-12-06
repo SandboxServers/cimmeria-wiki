@@ -1,7 +1,7 @@
 """Shared helpers for the scoped Watchtower deploy drills (WB-19b1, Issue #41). Loopback only.
 
-Imported by tests/contract/test_deploy_drills.py (D1 now; D2-D7 later) and by the unit tests in
-tests/unit/test_deploy_drills_static.py, which need no Docker. The helpers reuse the release and
+Imported by tests/contract/test_deploy_drills.py (D1) and tests/contract/test_deploy_drills_b.py (D2-D4), and by
+the unit tests in tests/unit/test_deploy_drills_static.py, which need no Docker. The helpers reuse the release and
 Watchtower contract modules and do not change them. Drills run on the throwaway stack with
 stack.ps1 up -ComposeOverride stack/release/watchtower.yaml and the loopback registry. They never
 touch GHCR or deploy/colo/.
@@ -12,6 +12,7 @@ the four keys wikilib.evidence requires: name, expected, actual, ok.
 
 from __future__ import annotations
 
+import gzip
 import json
 import subprocess
 import time
@@ -22,6 +23,7 @@ from pathlib import Path
 from tests.contract.base import ROOT
 from tests.contract.test_release_local import REPO, build_digest, promote_args, registry_port, run_release
 from tests.contract.test_watchtower_local import (
+    CHECKPOINTS,
     FLAGS,
     OVERRIDE_RECORD,
     STACK,
@@ -31,13 +33,14 @@ from tests.contract.test_watchtower_local import (
     _compose,
     _container_image,
     _image_id,
+    _must,
     _output,
     _read_text,
     _run,
     _service_id,
 )
 from wikilib.evidence import write_evidence
-from wikilib.stack import load_stack, stack_meta
+from wikilib.stack import db_query, load_stack, stack_meta
 
 OVERRIDE_REL = "release/watchtower.yaml"
 OVERRIDE_ABS = STACK / OVERRIDE_REL
@@ -54,6 +57,12 @@ DRILL_EVIDENCE = frozenset({
     "deploy-read-only-skip", "deploy-hard-kill", "deploy-registry-down",
 })
 RESULTS = ("pass", "fail")
+PRE_UPDATE_HOOK = "/cimwiki/hooks/pre-update.sh"
+PROBE_TABLE = "cimwiki_probe"
+# D3 build context and tags. The context is written under stack/state (gitignored) and never committed.
+TAMPER_DIR = STATE_REL / "d3-tamper"
+TAMPER_BASE_TAG = "cimwiki-d3-base:v2"
+TAMPER_TAG = "cimwiki-d3-tamper:live"
 _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -216,3 +225,104 @@ def record_evidence(name: str, status: str, observations: list[dict], *, human_n
     text = f"{NOTE} human_noticed={noticed}" + (f" {notes}" if notes else "")
     meta = stack if stack is not None else stack_meta(root)
     return write_evidence(root, "p0", name, status, observations, stack=meta, notes=text)
+
+
+# Helpers for D2-D4 (WB-19b1 piece B). Each is used by tests/contract/test_deploy_drills_b.py.
+
+def ensure_web(version: str, project: str) -> list[str]:
+    """Setup for a drill: leave web running version's digest. When it does not, reset read-only and
+    deploy-mode, promote version and run one pass. Returns the checkpoint names that pass added, or []
+    when no pass ran. Raises when the pass does not leave web on version."""
+    if web_digest(project) == version_image_id(version):
+        return []
+    reset_flags("read-only", "deploy-mode")
+    wait_for_post_update_lock(project)
+    before = checkpoints()
+    promoted = promote(version)
+    if promoted.returncode != 0:
+        raise RuntimeError(f"promote {version} failed: {_output(promoted)[-1000:]}")
+    one_pass(project)
+    wait_for_post_update_lock(project)
+    require_web_runs(version, project)
+    return sorted(checkpoints() - before)
+
+
+def db_down(project: str) -> None:
+    """D2 fault: stop the db service so pre-update's runJobs step cannot reach the database. Web keeps running."""
+    _must(_compose(project, "stop", "db", timeout=300), "compose stop db")
+
+
+def db_up(project: str, timeout: float = 180) -> None:
+    """Undo db_down: start db and wait until a SELECT answers. Raises after timeout seconds."""
+    _must(_compose(project, "start", "db", timeout=300), "compose start db")
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            db_query(ROOT, "SELECT 1")
+            return
+        except Exception:  # the database is still starting; retried until the deadline
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"db did not answer within {timeout:.0f} s after start")
+            time.sleep(3)
+
+
+def hook_mode(project: str, mode: str) -> subprocess.CompletedProcess:
+    """D2 non-75 arm: chmod the pre-update hook inside the running web container, as root. Mode 000 makes
+    the hook unrunnable, so the lifecycle call fails with a status other than 75. Restore with mode 755."""
+    return _compose(project, "exec", "-T", "-u", "root", "web", "chmod", mode, PRE_UPDATE_HOOK, timeout=120)
+
+
+def partial_checkpoints() -> list[str]:
+    """Names of leftover *.partial files in the checkpoint folder (a killed pre-update leaves these)."""
+    if not CHECKPOINTS.is_dir():
+        return []
+    return sorted(p.name for p in CHECKPOINTS.iterdir() if p.name.endswith(".partial"))
+
+
+def checkpoint_has_probe(path: Path) -> bool:
+    """True when the gzip dump at path creates the cimwiki_probe table (a v2-schema checkpoint)."""
+    with gzip.open(path, "rb") as fh:
+        return f"`{PROBE_TABLE}`".encode("utf-8") in fh.read()
+
+
+def restore_target() -> Path:
+    """The newest complete checkpoint whose dump has no cimwiki_probe table, that is, one from before the
+    v2 schema. Raises with a clear message when none exists (run the D1 update first)."""
+    for name in sorted(checkpoints(), reverse=True):
+        path = CHECKPOINTS / name
+        if not checkpoint_has_probe(path):
+            return path
+    raise RuntimeError("no complete checkpoint without the cimwiki_probe table; run D1 (promote v2 and one pass) first")
+
+
+def restore(path: Path) -> subprocess.CompletedProcess:
+    """stack.ps1 restore <file>: put the database back from one checkpoint file."""
+    cmd = ["pwsh", "-NoProfile", "-File", str(STACK / "stack.ps1"), "restore", str(path)]
+    return _run(cmd, timeout=SETUP_TIMEOUT)
+
+
+TAMPER_DOCKERFILE = (
+    "# D3 test-only image (WB-19b1). Its baked bundle.json differs from the org.cimwiki.bundle.sha256 label,\n"
+    "# so InstallRelease refuses it in post-update. Pushed straight to :live, bypassing promote.\n"
+    f"FROM {TAMPER_BASE_TAG}\n"
+    "RUN echo '# D3 tamper' >> /cimwiki/release/bundle.json\n"
+)
+
+
+def _docker(args: list[str], what: str) -> str:
+    return _must(_run(["docker", *args], timeout=1200), what)
+
+
+def push_tampered_live(version: str) -> str:
+    """D3 setup: build a copy of version's image whose baked bundle.json differs from its bundle label, and
+    push it to the loopback :live tag with docker push (promote and its check are bypassed on purpose).
+    Returns the local image id of the tampered copy."""
+    TAMPER_DIR.mkdir(parents=True, exist_ok=True)
+    (TAMPER_DIR / "Dockerfile").write_bytes(TAMPER_DOCKERFILE.encode("utf-8"))
+    _docker(["tag", version_image_id(version), TAMPER_BASE_TAG], "docker tag tamper base")
+    _docker(["build", "-q", "-t", TAMPER_TAG, str(TAMPER_DIR)], "docker build tampered image")
+    tampered_id = _image_id(TAMPER_TAG)
+    live = f"127.0.0.1:{registry_port()}/{REPO}:live"
+    _docker(["tag", TAMPER_TAG, live], "docker tag tampered :live")
+    _docker(["push", live], "docker push tampered :live")
+    return tampered_id

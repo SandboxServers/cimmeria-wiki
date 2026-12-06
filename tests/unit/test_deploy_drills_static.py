@@ -7,6 +7,8 @@ files themselves need the stack and run under tools/dev/test.ps1 -Contract.
 
 from __future__ import annotations
 
+import gzip
+import importlib
 import json
 import re
 import tempfile
@@ -19,7 +21,9 @@ from tests.contract import deploy_drill_support as sup
 DRILL_FILES = (
     ROOT / "tests" / "contract" / "deploy_drill_support.py",
     ROOT / "tests" / "contract" / "test_deploy_drills.py",
+    ROOT / "tests" / "contract" / "test_deploy_drills_b.py",
 )
+B_MODULE = "tests.contract.test_deploy_drills_b"
 IPV4_RE = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])")
 EXPECTED_NAMES = {
     "deploy-good-update", "deploy-failed-pre-update", "deploy-failed-post-update", "deploy-rollback",
@@ -141,6 +145,98 @@ class DeployDrillSupportStaticTest(unittest.TestCase):
     def test_stack_up_passes_an_absolute_override_path(self) -> None:
         self.assertTrue(sup.OVERRIDE_ABS.is_absolute())
         self.assertEqual(sup.OVERRIDE_ABS, ROOT / "stack" / "release" / "watchtower.yaml")
+
+
+class DeployDrillsBStaticTest(unittest.TestCase):
+    """WB-19b1 piece B (D2-D4): static checks that need no Docker and no stack."""
+
+    def setUp(self) -> None:
+        self.module = importlib.import_module(B_MODULE)
+        self.text = (ROOT / "tests" / "contract" / "test_deploy_drills_b.py").read_text(encoding="utf-8")
+
+    def test_b_module_names_the_d2_to_d4_drills(self) -> None:
+        cls = self.module.DeployDrillsBTest
+        for name in ("test_d2_failed_pre_update", "test_d3_failed_post_update", "test_d4_rollback"):
+            self.assertTrue(callable(getattr(cls, name, None)), name)
+
+    def test_b_helpers_exist_in_the_support_module(self) -> None:
+        for name in ("ensure_web", "db_down", "db_up", "hook_mode", "partial_checkpoints", "checkpoint_has_probe",
+                     "restore_target", "restore", "push_tampered_live", "PRE_UPDATE_HOOK", "PROBE_TABLE"):
+            self.assertTrue(hasattr(sup, name), name)
+
+    def test_b_records_only_its_three_allowed_evidence_names(self) -> None:
+        names = set(re.findall(r'_record\("([a-z-]+)"', self.text))
+        self.assertEqual(names, {"deploy-failed-pre-update", "deploy-failed-post-update", "deploy-rollback"})
+        self.assertTrue(names <= sup.DRILL_EVIDENCE)
+
+    def test_ordering_and_precondition_are_documented(self) -> None:
+        doc = self.module.__doc__ or ""
+        for phrase in ("alphabetically", "setUpClass", "ensure_web", "restore_target", "finally", "D2", "D3", "D4"):
+            self.assertIn(phrase, doc)
+
+    def test_b_evidence_records_pass_only_with_every_observation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("deploy-failed-pre-update", "deploy-failed-post-update", "deploy-rollback"):
+                path = sup.record_evidence(name, "fail", _obs(True) + _obs(False), human_noticed=True,
+                                           root=root, stack=FAKE_STACK)
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual((doc["check"], doc["result"], doc["tier"]), (name, "fail", "p0"))
+                self.assertIn("human_noticed=yes", doc["notes"])
+                with self.assertRaises(ValueError):
+                    sup.record_evidence(name, "pass", _obs(True) + _obs(False), human_noticed=True,
+                                        root=root, stack=FAKE_STACK)
+
+    def test_checkpoint_probe_detection_reads_the_gzip_dump(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with_probe = Path(tmp) / "a.sql.gz"
+            without = Path(tmp) / "b.sql.gz"
+            with gzip.open(with_probe, "wb") as fh:
+                fh.write(b"CREATE TABLE `cimwiki_probe` (id int);\n")
+            with gzip.open(without, "wb") as fh:
+                fh.write(b"CREATE TABLE `page` (id int);\n")
+            self.assertTrue(sup.checkpoint_has_probe(with_probe))
+            self.assertFalse(sup.checkpoint_has_probe(without))
+
+    def test_partial_checkpoints_lists_only_partial_files(self) -> None:
+        original = sup.CHECKPOINTS
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "20260101T000000Z.sql.gz.partial").write_text("x", encoding="utf-8")
+            (folder / "20260101T000001Z.sql.gz").write_text("x", encoding="utf-8")
+            try:
+                sup.CHECKPOINTS = folder
+                self.assertEqual(sup.partial_checkpoints(), ["20260101T000000Z.sql.gz.partial"])
+            finally:
+                sup.CHECKPOINTS = original
+
+    def test_restore_target_skips_checkpoints_with_the_probe_table(self) -> None:
+        original_dir, original_names = sup.CHECKPOINTS, sup.checkpoints
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with gzip.open(folder / "20260101T000000Z.sql.gz", "wb") as fh:
+                fh.write(b"CREATE TABLE `page` (id int);\n")
+            with gzip.open(folder / "20260102T000000Z.sql.gz", "wb") as fh:
+                fh.write(b"CREATE TABLE `cimwiki_probe` (id int);\n")
+            try:
+                sup.CHECKPOINTS = folder
+                sup.checkpoints = lambda: {"20260101T000000Z.sql.gz", "20260102T000000Z.sql.gz"}
+                self.assertEqual(sup.restore_target(), folder / "20260101T000000Z.sql.gz")
+                sup.checkpoints = lambda: {"20260102T000000Z.sql.gz"}
+                with self.assertRaises(RuntimeError):
+                    sup.restore_target()
+            finally:
+                sup.CHECKPOINTS, sup.checkpoints = original_dir, original_names
+
+    def test_tamper_image_is_a_test_only_copy_under_the_gitignored_state_folder(self) -> None:
+        self.assertIn(f"FROM {sup.TAMPER_BASE_TAG}", sup.TAMPER_DOCKERFILE)
+        self.assertIn("/cimwiki/release/bundle.json", sup.TAMPER_DOCKERFILE)
+        self.assertIn("stack/state", str(sup.TAMPER_DIR).replace("\\", "/"))
+        self.assertTrue(str(sup.TAMPER_DIR).startswith(str(ROOT)))
+
+    def test_b_file_has_no_gates_folder_and_no_ip_literal(self) -> None:
+        self.assertNotIn("evidence/gates", self.text)
+        self.assertTrue(set(IPV4_RE.findall(self.text)) <= {"127.0.0.1"})
 
 
 if __name__ == "__main__":
