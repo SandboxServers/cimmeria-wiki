@@ -1,0 +1,2187 @@
+{
+  "check": "rights-matrix",
+  "check_commit": "5aea76258dc9002c5242e92680601f7d2ca52179",
+  "notes": "mismatches: 0",
+  "observations": [
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "user:0:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "user:0:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "user:0:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "user:8:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "user:8:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "user:8:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:10:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:10:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:10:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:828:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:828:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:828:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "user:3000:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "user:3000:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "user:3000:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3004:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3004:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3004:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3006:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3006:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3006:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3014:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3014:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3014:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3016:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3016:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3016:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3018:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3018:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3018:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "user:3020:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "user:3020:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "user:3020:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3022:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3022:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3022:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3024:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3024:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "user:3024:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "user:6:upload",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "autoconfirmed:0:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "autoconfirmed:0:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "autoconfirmed:0:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "autoconfirmed:8:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "autoconfirmed:8:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "autoconfirmed:8:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:10:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:10:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:10:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:828:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:828:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:828:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "autoconfirmed:3000:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "autoconfirmed:3000:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "autoconfirmed:3000:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3004:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3004:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3004:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3006:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3006:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3006:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3014:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3014:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3014:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3016:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3016:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3016:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3018:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3018:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3018:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "autoconfirmed:3020:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "autoconfirmed:3020:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "autoconfirmed:3020:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3022:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3022:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3022:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3024:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3024:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "autoconfirmed:3024:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "autoconfirmed:6:upload",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "trusted:0:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "trusted:0:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "trusted:0:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "trusted:8:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "trusted:8:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "trusted:8:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:10:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:10:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:10:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:828:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:828:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:828:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "trusted:3000:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "trusted:3000:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "trusted:3000:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3004:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3004:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3004:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3006:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3006:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3006:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3014:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3014:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3014:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3016:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3016:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3016:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3018:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3018:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3018:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "trusted:3020:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "trusted:3020:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "trusted:3020:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3022:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3022:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3022:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3024:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3024:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "trusted:3024:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "trusted:6:upload",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "moderator:0:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "moderator:0:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "moderator:0:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "moderator:8:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "moderator:8:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace-interface",
+      "expected": "refuse",
+      "name": "moderator:8:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:10:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:10:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:10:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:828:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:828:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:828:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "moderator:3000:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "moderator:3000:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "moderator:3000:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3004:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3004:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3004:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3006:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3006:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3006:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3014:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3014:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3014:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3016:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3016:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3016:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3018:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3018:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3018:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "moderator:3020:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "moderator:3020:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "moderator:3020:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3022:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3022:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3022:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3024:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3024:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "moderator:3024:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "moderator:6:upload",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:0:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:0:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:0:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:8:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:8:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:8:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:10:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:10:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:10:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:828:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:828:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:828:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3000:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3000:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3000:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3004:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3004:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3004:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3006:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3006:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3006:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3014:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3014:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3014:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3016:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3016:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3016:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3018:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3018:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3018:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3020:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3020:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:3020:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "sysop:3022:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "sysop:3022:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "sysop:3022:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "sysop:3024:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "sysop:3024:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:protectednamespace",
+      "expected": "refuse",
+      "name": "sysop:3024:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sysop:6:upload",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "import-bot:0:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "import-bot:0:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:0:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:8:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:8:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:8:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:10:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:10:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:10:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:828:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:828:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:828:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "import-bot:3000:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "import-bot:3000:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:3000:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3004:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3004:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:3004:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3006:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3006:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:3006:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3014:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3014:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:3014:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3016:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3016:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:3016:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3018:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3018:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:3018:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3020:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3020:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:3020:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "import-bot:3022:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "import-bot:3022:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:3022:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3024:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "import-bot:3024:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "import-bot:3024:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:permissiondenied",
+      "expected": "refuse",
+      "name": "import-bot:6:upload",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:0:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:0:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:0:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:8:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:8:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:8:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:10:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:10:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:10:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:828:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:828:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:828:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3000:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3000:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3000:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3004:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3004:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3004:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3006:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3006:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3006:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3014:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3014:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3014:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3016:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3016:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3016:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:3018:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:3018:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "sync-bot:3018:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3020:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3020:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3020:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3022:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3022:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3022:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3024:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3024:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:3024:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "sync-bot:6:upload",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "publisher:0:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "publisher:0:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:0:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:8:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:8:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:8:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:10:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:10:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:10:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:828:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:828:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:828:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "publisher:3000:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "publisher:3000:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:3000:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3004:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3004:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:3004:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3006:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3006:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:3006:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3014:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3014:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:3014:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "publisher:3016:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "publisher:3016:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:3016:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3018:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3018:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:3018:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3020:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3020:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:3020:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3022:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "publisher:3022:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:3022:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "publisher:3024:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "publisher:3024:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cantmove",
+      "expected": "refuse",
+      "name": "publisher:3024:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:permissiondenied",
+      "expected": "refuse",
+      "name": "publisher:6:upload",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:0:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:0:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:0:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:8:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:8:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:8:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:10:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:10:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:10:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:828:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:828:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:828:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3000:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3000:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3000:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3004:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3004:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3004:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3006:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3006:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3006:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3014:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3014:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3014:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3016:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3016:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3016:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3018:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3018:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3018:move",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "feedback-bot:3020:create",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "feedback-bot:3020:edit",
+      "ok": true
+    },
+    {
+      "actual": "allow",
+      "expected": "allow",
+      "name": "feedback-bot:3020:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3022:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3022:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3022:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3024:create",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3024:edit",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:3024:move",
+      "ok": true
+    },
+    {
+      "actual": "refuse:cimwiki-fence-refused",
+      "expected": "refuse",
+      "name": "feedback-bot:6:upload",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T03:20:25Z",
+  "result": "pass",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:6ffb34f1a7e7152e864c55c154405e1a9b7cd0c9efa9529475e72db251c5876c",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb12:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": []
+  },
+  "tier": "p0"
+}
