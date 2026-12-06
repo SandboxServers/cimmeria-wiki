@@ -3,8 +3,9 @@
 Run: tools/dev/test.ps1 -Contract -Pattern test_deploy_drills.py. Preconditions, raised as errors (not
 skipped) when one is false: the registry is up, and the stack runs with
 stack.ps1 up -ComposeOverride stack/release/watchtower.yaml. setUpClass then builds and makes v1 and v2,
-promotes v1 (setup steps 1 and 2), and raises unless web runs v1's digest. The shared helpers live in
-deploy_drill_support.py.
+promotes v1 (setup steps 1 and 2), and then leaves web on v1's digest. A rebuild gives v1 a new digest, so web
+can still run the digest from an earlier stack up; ensure_web then runs one Watchtower pass (the update path)
+and raises unless web runs v1's digest. The shared helpers live in deploy_drill_support.py.
 
 Only D1 (good update) is in this module so far. D2-D7 are added as further classes or methods on the same
 helpers. Each drill writes one evidence record to evidence/p0 through wikilib.evidence, and the record
@@ -31,7 +32,7 @@ class DeployDrillsTest(ContractTest):
         promoted = sup.promote("v1")
         if promoted.returncode != 0:
             raise RuntimeError(f"promote v1 failed: {(promoted.stdout + promoted.stderr)[-1000:]}")
-        sup.require_web_runs("v1", cls.project)
+        sup.ensure_web("v1", cls.project)
         cls.observations = []
         cls.human_noticed = None
 
