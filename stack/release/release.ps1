@@ -2,10 +2,11 @@
 # Throwaway stack only: a registry:2 on loopback stands in for GHCR and the :live tag.
 # Usage:
 #   release.ps1 registry-up | registry-down
-#   release.ps1 build -Version v1|v2     (needs the stack up; writes stack/state/release/<v>/)
+#   release.ps1 build -Version v1|v2 [-AllowTagBase]  (needs the stack up; writes stack/state/release/<v>/)
 #   release.ps1 make -Version v1|v2      (manifest and ed25519-local signature)
 #   release.ps1 promote -Version v1|v2 [-ManifestPath <f> -SigPath <f>]
 # promote refuses on any failure and moves :live only after every check passes.
+# BASE must be a digest-pinned local reference. -AllowTagBase builds from the mutable tag and records pinned=false.
 # The two path options exist for the contract test (tampered manifest, label mismatch).
 # Keys, manifests and build contexts live in stack/state/ (gitignored). No secret is printed.
 [CmdletBinding()]
@@ -16,7 +17,8 @@ param(
     [ValidateSet('v1', 'v2')]
     [string]$Version,
     [string]$ManifestPath,
-    [string]$SigPath
+    [string]$SigPath,
+    [switch]$AllowTagBase
 )
 
 $ErrorActionPreference = 'Stop'
@@ -136,14 +138,26 @@ function Invoke-RegistryDown {
 function Invoke-Build {
     $stackMap = Read-EnvMap $StackEnvPath
     if (-not $stackMap['WEB_IMAGE']) { throw 'stack is not up; run stack.ps1 up first' }
-    $inspect = Invoke-Native 'docker' @('image', 'inspect', '--format', '{{.Id}}', $stackMap['WEB_IMAGE'])
-    if ($inspect.Code -ne 0) { throw "web image $($stackMap['WEB_IMAGE']) is missing; run stack.ps1 up" }
-    $base = $inspect.Out[0].Trim()
+    $webImage = $stackMap['WEB_IMAGE']
+    $inspect = Invoke-Native 'docker' @('image', 'inspect', '--format', '{{.Id}}', $webImage)
+    if ($inspect.Code -ne 0) { throw "web image $webImage is missing; run stack.ps1 up" }
+    # Repository name without the tag. Split at the last ':' after the last '/', so a host:port registry keeps its port.
+    $slash = $webImage.LastIndexOf('/')
+    $colon = $webImage.LastIndexOf(':')
+    $repoName = if ($colon -gt $slash) { $webImage.Substring(0, $colon) } else { $webImage }
     # A digest-pinned local reference. Under the containerd image store, FROM <bare image ID> does not resolve.
-    $repoDigests = (Invoke-Native 'docker' @('image', 'inspect', '--format', '{{json .RepoDigests}}', $stackMap['WEB_IMAGE'])).Out
-    $repoName = ($stackMap['WEB_IMAGE'] -split ':')[0]
-    $pinned = @(($repoDigests[0] | ConvertFrom-Json) | Where-Object { $_ -like "$repoName@sha256:*" })
-    if ($pinned.Count -gt 0) { $base = [string]$pinned[0] } else { $base = $stackMap['WEB_IMAGE'] }
+    $digestRun = Invoke-Native 'docker' @('image', 'inspect', '--format', '{{json .RepoDigests}}', $webImage)
+    if ($digestRun.Code -ne 0) { $digestRun.Out | Select-Object -Last 10 | Out-Host; throw "docker image inspect (RepoDigests) failed for $webImage" }
+    $pinned = @(([string]$digestRun.Out[0] | ConvertFrom-Json) | Where-Object { $_ -like "$repoName@sha256:*" })
+    if ($pinned.Count -gt 0) {
+        $base = [string]$pinned[0]
+        $basePinned = $true
+    } elseif ($AllowTagBase) {
+        $base = $webImage
+        $basePinned = $false
+    } else {
+        throw "web image $webImage has no RepoDigests, so BASE would be the mutable tag. Push or pull it by digest, or pass -AllowTagBase (recorded as pinned=false)"
+    }
     $commit = (Invoke-Native 'git' @('-C', $WorktreeDir, 'rev-parse', 'HEAD')).Out[0].Trim()
     if ($commit -notmatch '^[0-9a-f]{40}$') { throw 'git rev-parse HEAD gave no commit' }
 
@@ -188,10 +202,11 @@ function Invoke-Build {
     $record = [ordered]@{
         version = $Version; ref = $ref; digest = $digest; base = $base; source_commit = $commit
         bundle_sha256 = $bundleSha; data_sha256 = $dataSha; data_version = $Version
-        needs_update_php = ($needs -eq 'true')
+        needs_update_php = ($needs -eq 'true'); pinned = $basePinned
     }
     Write-Utf8 (Join-Path $dir 'build.json') ((ConvertTo-Json -Depth 4 $record) + "`n")
-    Write-Output "build status=ok version=$Version digest=$digest"
+    $pinnedText = $basePinned.ToString().ToLowerInvariant()
+    Write-Output "build status=ok version=$Version digest=$digest pinned=$pinnedText"
 }
 
 function Get-ReleaseKeys {
