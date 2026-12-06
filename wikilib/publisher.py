@@ -8,11 +8,18 @@ approval. expected_sha256 is an optional integrity check of the file the caller 
 
 Order of checks: decode and normalize, pst, hash, retry scan, base, before_save, edit, verify.
 
-Post-save verify (WB-11 ruling b): every model except JSON compares the re-read text byte for
-byte against the sent text (SHA-256). JSON pages (the Review namespace, 3024, is CONTENT_MODEL_JSON
-in LocalSettings.php) compare semantically, json.loads(sent) == json.loads(stored), because
-MediaWiki re-serializes JSON content on save. Invalid JSON on either side refuses with "hash".
-Wikitext is never compared semantically.
+Post-save verify (WB-11 ruling b): the saved revision's content model decides the comparison.
+Every model except json compares the re-read text byte for byte against the sent text (SHA-256).
+A json page (the Review namespace, 3024, is CONTENT_MODEL_JSON in LocalSettings.php) compares
+semantically, because MediaWiki re-serializes JSON content on save. The comparison is strict:
+duplicate object keys, NaN and Infinity are invalid, and values compare by JSON type, so 1, 1.0
+and true are three different values. Invalid JSON on either side refuses with "hash". The model is
+read from the saved revision (slots.main.contentmodel), never from the title. Wikitext is never
+compared semantically.
+
+The guard's post-PST serialize() hash already constrains what is stored: the guard refuses any
+ai-agent save whose serialized text is not the tagged text, so the text MediaWiki stores is the
+sent text, apart from the model's own re-serialization that this post-save check covers.
 """
 
 from __future__ import annotations
@@ -25,7 +32,7 @@ from wikilib.mwapi import ApiError, MwApi, sha256_text
 
 PST_MARKERS = ("~~~", "subst:", "safesubst:")
 FAULT_TIMEOUT_AFTER_SEND = "timeout-after-send"
-JSON_PREFIX = "review:"  # namespace 3024, content model JSON (Issue 27, LocalSettings.php)
+CONTENT_MODEL_JSON = "json"  # the model name MediaWiki reports for JSON content
 
 
 class PublishRefused(Exception):
@@ -48,19 +55,55 @@ def normalize(text: str) -> str:
     return text.replace("\r\n", "\n").rstrip()
 
 
-def _is_json_model(title: str) -> bool:
-    """True for titles in the JSON content-model namespace (the first letter is case-folded)."""
-    return title[: len(JSON_PREFIX)].lower() == JSON_PREFIX
+def _reject_duplicates(pairs: list[tuple[str, object]]) -> dict:
+    """object_pairs_hook: an object with a repeated key is invalid, not last-one-wins."""
+    obj: dict = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate key {key!r}")
+        obj[key] = value
+    return obj
 
 
-def _same_content(title: str, sent: str, stored: str, digest: str) -> bool:
-    """Compare the re-read text with what was sent. JSON is semantic; every other model is bytes."""
-    if _is_json_model(title):
+def _reject_constant(name: str) -> None:
+    """parse_constant: NaN and Infinity are not JSON."""
+    raise ValueError(f"{name} is not JSON")
+
+
+def _strict_json(text: str) -> object:
+    """Parse JSON strictly. Raises ValueError for duplicate keys, NaN, Infinity or invalid text."""
+    return json.loads(text, object_pairs_hook=_reject_duplicates, parse_constant=_reject_constant)
+
+
+def _strict_equal(a: object, b: object) -> bool:
+    """Equal values of the same JSON type. 1, 1.0 and true are not equal; key order is ignored."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_strict_equal(a[key], b[key]) for key in a)
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_strict_equal(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def _same_content(model: str | None, sent: str, stored: str, digest: str) -> bool:
+    """Compare the saved text with what was sent. json is semantic; every other model is bytes."""
+    if model == CONTENT_MODEL_JSON:
         try:
-            return json.loads(sent) == json.loads(stored)
+            return _strict_equal(_strict_json(sent), _strict_json(stored))
         except ValueError:
             return False
     return sha256_text(stored) == digest
+
+
+def _saved_revision(api: MwApi, title: str) -> tuple[int, str | None, str | None] | None:
+    """(revid, text, contentmodel) of the newest revision, or None when the page is missing."""
+    newest = api.revisions(title, limit=1)
+    if not newest:
+        return None
+    rev = newest[0]
+    slot = (rev.get("slots") or {}).get("main") or {}
+    return int(rev["revid"]), slot.get("content"), slot.get("contentmodel")
 
 
 def _tag(sha256: str, base_revid: int | None) -> str:
@@ -119,7 +162,7 @@ def publish(api: MwApi, title: str, artifact: bytes, base_revid: int | None, *,
         raise PublishRefused(f"api:{err.code}") from err
     if fault == FAULT_TIMEOUT_AFTER_SEND:
         raise TimeoutError("publish: simulated timeout after the edit was sent")
-    saved_revid, saved_text = api.latest(title)
-    if saved_revid is None or saved_text is None or not _same_content(title, text, saved_text, digest):
+    saved = _saved_revision(api, title)
+    if saved is None or saved[1] is None or not _same_content(saved[2], text, saved[1], digest):
         raise PublishRefused("hash")
-    return PublishResult("published", int(saved_revid), digest)
+    return PublishResult("published", saved[0], digest)

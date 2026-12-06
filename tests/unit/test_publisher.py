@@ -8,7 +8,7 @@ from __future__ import annotations
 import unittest
 
 from wikilib.mwapi import ApiError, sha256_text
-from wikilib.publisher import PublishRefused, _is_json_model, publish, normalize
+from wikilib.publisher import PublishRefused, _strict_equal, _strict_json, publish, normalize
 
 TITLE = "Agent:Sample"
 PUBLISHER = "P0 publisher"
@@ -20,6 +20,7 @@ class FakeApi:
     def __init__(self, user: str = PUBLISHER):
         self.user = user
         self.pages: dict[str, list[dict]] = {}
+        self.models: dict[str, str] = {}  # content model per title; wikitext when unset
         self.next_revid = 100
         self.calls: list[str] = []
         self.edit_args: list[dict] = []
@@ -50,7 +51,9 @@ class FakeApi:
             revs = [rev for rev in revs if rev["revid"] > newer_than][:limit]
         else:
             revs = list(reversed(revs))[:limit]
-        return [{**rev, "sha256": sha256_text(rev["text"])} for rev in revs]
+        model = self.models.get(title, "wikitext")
+        return [{**rev, "sha256": sha256_text(rev["text"]),
+                 "slots": {"main": {"content": rev["text"], "contentmodel": model}}} for rev in revs]
 
     def edit(self, title: str, text: str, summary: str, *, baserevid: int | None = None,
              createonly: bool = False, nocreate: bool = False) -> dict:
@@ -226,7 +229,20 @@ JSON_SENT = '{"a":1,"b":[1,2]}'
 def _json_fresh() -> FakeApi:
     api = FakeApi()
     api.add(JSON_TITLE, '{"a": 0}', user="human")
+    api.models[JSON_TITLE] = "json"
     return api
+
+
+def _json_outcome(saved: str, sent: bytes = JSON_SENT.encode("utf-8"), model: str = "json") -> str:
+    """Publish sent over a json page whose save stores saved. Returns 'published' or the reason."""
+    api = FakeApi()
+    api.add(JSON_TITLE, '{"a": 0}', user="human")
+    api.models[JSON_TITLE] = model
+    api.rewrite_saved = saved
+    try:
+        return publish(api, JSON_TITLE, sent, 101).status
+    except PublishRefused as err:
+        return err.reason
 
 
 class JsonPostSaveTest(unittest.TestCase):
@@ -264,11 +280,62 @@ class JsonPostSaveTest(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "hash")
         self.assertEqual(api.edits(), 1)
 
-    def test_json_model_prefix_is_case_folded_and_wikitext_prefix_is_not(self) -> None:
-        self.assertTrue(_is_json_model("review:Sample"))
-        self.assertTrue(_is_json_model("Review:Sample"))
-        self.assertFalse(_is_json_model("Agent:Sample"))
-        self.assertFalse(_is_json_model("Reviewer:Sample"))
+    def test_content_model_decides_not_the_title(self) -> None:
+        api = FakeApi()
+        api.add(TITLE, "Old text", user="human")
+        api.models[TITLE] = "json"
+        api.rewrite_saved = '{\n "a": 1 \n}'
+        result = publish(api, TITLE, b'{"a":1}', 101)
+        self.assertEqual(result.status, "published")
+        api = FakeApi()
+        api.add(JSON_TITLE, "Old text", user="human")
+        api.models[JSON_TITLE] = "wikitext"
+        api.rewrite_saved = '{\n "a": 1 \n}'
+        with self.assertRaises(PublishRefused) as caught:
+            publish(api, JSON_TITLE, b'{"a":1}', 101)
+        self.assertEqual(caught.exception.reason, "hash")
+
+    def test_missing_content_model_is_compared_bytewise(self) -> None:
+        api = FakeApi()
+        api.add(JSON_TITLE, "Old text", user="human")
+        api.models[JSON_TITLE] = None
+        api.rewrite_saved = '{\n "a": 1 \n}'
+        with self.assertRaises(PublishRefused) as caught:
+            publish(api, JSON_TITLE, b'{"a":1}', 101)
+        self.assertEqual(caught.exception.reason, "hash")
+
+    def test_json_duplicate_key_in_the_saved_text_is_refused(self) -> None:
+        self.assertEqual(_json_outcome('{"a":1,"a":1}'), "hash")
+
+    def test_json_duplicate_key_in_the_sent_text_is_refused(self) -> None:
+        self.assertEqual(_json_outcome('{"a":1}', sent=b'{"a":1,"a":1}'), "hash")
+
+    def test_json_nan_and_infinity_are_refused(self) -> None:
+        self.assertEqual(_json_outcome('{"a":NaN}', sent=b'{"a":NaN}'), "hash")
+        self.assertEqual(_json_outcome('{"a":Infinity}', sent=b'{"a":Infinity}'), "hash")
+
+    def test_json_number_and_boolean_are_different_values(self) -> None:
+        self.assertEqual(_json_outcome('{"a":1.0}', sent=b'{"a":1}'), "hash")
+        self.assertEqual(_json_outcome('{"a":true}', sent=b'{"a":1}'), "hash")
+        self.assertEqual(_json_outcome('{"a":1}', sent=b'{"a":true}'), "hash")
+        self.assertEqual(_json_outcome('{"a":[1]}', sent=b'{"a":[true]}'), "hash")
+        self.assertEqual(_json_outcome('{"a":0}', sent=b'{"a":false}'), "hash")
+
+    def test_json_same_values_with_other_whitespace_and_order_are_published(self) -> None:
+        self.assertEqual(_json_outcome('{"b":1.0,"a":[true,null]}', sent=b'{"a":[true,null],"b":1.0}'),
+                         "published")
+
+    def test_strict_equal_compares_nested_values_by_type(self) -> None:
+        self.assertFalse(_strict_equal([1, {"x": 1}], [True, {"x": 1}]))
+        self.assertTrue(_strict_equal([1, {"x": [1.5]}], [1, {"x": [1.5]}]))
+        self.assertFalse(_strict_equal({"a": 1}, {"a": 1, "b": 1}))
+
+    def test_strict_json_raises_on_duplicates_and_constants(self) -> None:
+        for text in ('{"a":1,"a":2}', "NaN", "[Infinity]", "-Infinity"):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    _strict_json(text)
+        self.assertEqual(_strict_json('{"a":[1,{"b":null}]}'), {"a": [1, {"b": None}]})
 
 
 if __name__ == "__main__":
