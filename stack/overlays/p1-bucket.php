@@ -22,3 +22,12 @@ $wgGroupPermissions['sync-bot']['editbucket'] = true;
 
 // Fence (D-WB9): sync-bot may also edit, create or move in the Bucket schema namespace.
 $wgCimWikiFence['sync-bot'][] = 9592;
+
+// Bucket's own DB account (WB-16 stack fix). Bucket refuses to save without it. The account is created
+// by stack/mariadb/bucket-account.sh; the password comes from state/.env by variable name.
+$cimwikiBucketPassword = (string)getenv( 'CIMWIKI_BUCKET_DB_PASSWORD' );
+if ( $cimwikiBucketPassword === '' ) {
+	throw new \RuntimeException( 'CIMWIKI_BUCKET_DB_PASSWORD is not set. Run stack.ps1 up -Overlay p1-bucket.' );
+}
+$wgBucketDBuser = 'bucket';
+$wgBucketDBpassword = $cimwikiBucketPassword;
