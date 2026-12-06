@@ -173,6 +173,10 @@ function Invoke-Build {
     $dir = Join-Path $StateRelease $Version
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item -LiteralPath (Join-Path $ReleaseDir 'Dockerfile.release') -Destination $dir -Force
+    # Hooks (WB-18b): Dockerfile.release COPYs hooks/ from the build context.
+    $hooksDir = Join-Path $dir 'hooks'
+    if (Test-Path -LiteralPath $hooksDir) { Remove-Item -LiteralPath $hooksDir -Recurse -Force }
+    Copy-Item -LiteralPath (Join-Path $ReleaseDir 'hooks') -Destination $hooksDir -Recurse -Force
     $bundlePath = Join-Path $dir 'bundle.json'
     $dataPath = Join-Path $dir 'data-export.json'
     Write-Utf8 $bundlePath ((ConvertTo-Json -Compress -Depth 6 $bundle) + "`n")
