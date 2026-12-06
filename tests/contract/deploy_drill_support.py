@@ -165,10 +165,11 @@ def release_data_version(api) -> str | None:
 def wait_for_post_update_lock(project: str, timeout: float = 120) -> None:
     """Wait until no post-update run holds the lock, so the flags and log are read after it ends."""
     deadline = time.monotonic() + timeout
-    cmd = _compose(project, "exec", "-T", "web", "flock", "-n", POST_UPDATE_LOCK, "true")
     while True:
         try:
-            if _run(cmd, timeout=30).returncode == 0:
+            # _compose runs the command and returns its CompletedProcess; flock -n exits 0 when the lock is free.
+            done = _compose(project, "exec", "-T", "web", "flock", "-n", POST_UPDATE_LOCK, "true", timeout=30)
+            if done.returncode == 0:
                 return
         except subprocess.TimeoutExpired:
             pass
