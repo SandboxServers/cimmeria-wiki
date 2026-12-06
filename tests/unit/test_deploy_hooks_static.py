@@ -201,11 +201,19 @@ class InstallReleaseTest(unittest.TestCase):
         # MediaWiki re-encodes the JSON release page on save, so the stored text is compared as decoded JSON.
         # MediaWiki 1.47 has no Content::preSaveTransform(), so the comparison is done here.
         self.assertIn("function same(", self.text)
-        self.assertIn("is_array( $x ) && is_array( $y ) && $x == $y", self.text)
+        self.assertIn("is_array( $x ) && is_array( $y ) && self::canonical( $x ) === self::canonical( $y )", self.text)
         self.assertIn("self::same( $existing->getText(), $new )", self.text)
         self.assertIn("!self::same( $after->getText(), $new )", self.text)
         self.assertNotIn("preSaveTransform", self.text)
         self.assertNotIn("$existing->equals", self.text)
+
+    def test_json_comparison_is_strict_not_loose(self) -> None:
+        # PHP loose == treats "1e3" and "1000", and 0 and false, as equal, so a changed page could look installed.
+        code = self.text.split("private static function same(", 1)[1]
+        self.assertNotRegex(code, r"\$[xy]\s*==")
+        self.assertNotRegex(code, r"\$[xy]\s*!=")
+        self.assertIn("ksort( $value, SORT_STRING )", self.text)
+        self.assertIn("private static function canonical( array $value ): array", self.text)
 
 
 class DockerfileReleaseTest(unittest.TestCase):

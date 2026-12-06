@@ -303,6 +303,34 @@ class DeployHooksTest(ContractTest):
         self._check("no deploy-mode written under read-only", False, (FLAGS / "deploy-mode").exists())
         self._check("no checkpoint written under read-only", set(), _checkpoint_names() - before)
 
+    def test_json_compare_is_strict_in_the_image(self) -> None:
+        # The install treats stored and baked JSON as equal only when the values are strictly equal, so a
+        # value that merely loose-equals another ("1e3" and "1000", 0 and false) is a change. Run in the image.
+        code = (
+            "require '/var/www/html/extensions/CimWikiGuard/maintenance/InstallRelease.php';"
+            "$m = new ReflectionMethod('InstallRelease', 'same');"
+            "$cases = ["
+            "'string-1e3' => ['{\"a\":\"1e3\"}', '{\"a\":\"1000\"}'],"
+            "'zero-vs-false' => ['{\"a\":0}', '{\"a\":false}'],"
+            "'int-vs-float' => ['{\"a\":1000}', '{\"a\":1e3}'],"
+            "'key-order' => ['{\"b\":1,\"a\":2}', '{\"a\":2,\"b\":1}'],"
+            "'crlf-trailing' => ['{\"a\":1}'.chr(13).chr(10).chr(10), '{\"a\":1}'],"
+            "];"
+            "$r = [];"
+            "foreach ($cases as $k => $p) { $r[$k] = $m->invoke(null, $p[0], $p[1]) ? 'same' : 'differ'; }"
+            "echo json_encode($r);"
+        )
+        done = _run(_compose(self.stack.project, "exec", "-T", "web", "php", "-r", code))
+        self._check("strict-compare probe runs in the image and exits 0", 0, done.returncode)
+        try:
+            actual = json.loads(done.stdout.strip())
+        except ValueError:
+            actual = done.stdout.strip()
+        self._check("strict compare: 1e3 and 1000 differ, 0 and false differ, 1e3 float and 1000 int differ, "
+                    "key order and CRLF/trailing whitespace are tolerated", {
+                        "string-1e3": "differ", "zero-vs-false": "differ", "int-vs-float": "differ",
+                        "key-order": "same", "crlf-trailing": "same"}, actual)
+
     def test_v2_probe_env_and_table_are_present(self) -> None:
         env = _run(_compose(self.stack.project, "exec", "-T", "web", "sh", "-c", 'printf %s "$CIMWIKI_PROBE_SCHEMA"'))
         self._check("CIMWIKI_PROBE_SCHEMA reaches web as 1", "1", env.stdout.strip())

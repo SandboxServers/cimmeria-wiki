@@ -145,9 +145,10 @@ class InstallRelease extends Maintenance {
 	}
 
 	/**
-	 * MediaWiki keeps a page's text after its own normalisation: trailing whitespace is trimmed, and a JSON page
-	 * is re-encoded on save (the release page comes back beautified). The stored and the baked text are the
-	 * same when they match after the trim, or when both decode to the same JSON array.
+	 * MediaWiki keeps a page's text after its own normalisation: trailing whitespace is trimmed, CRLF becomes LF,
+	 * and a JSON page is re-encoded on save (the release page comes back beautified). The stored and the baked
+	 * text are the same when they match after that, or when both decode to the same JSON value. The JSON
+	 * comparison is strict (===) on canonical arrays, so "1e3" and "1000", 0 and false, and 1 and 1.0 differ.
 	 */
 	private static function same( ?string $stored, string $baked ): bool {
 		$a = rtrim( str_replace( "\r\n", "\n", (string)$stored ) );
@@ -157,7 +158,20 @@ class InstallRelease extends Maintenance {
 		}
 		$x = json_decode( $a, true );
 		$y = json_decode( $b, true );
-		return is_array( $x ) && is_array( $y ) && $x == $y;
+		return is_array( $x ) && is_array( $y ) && self::canonical( $x ) === self::canonical( $y );
+	}
+
+	/**
+	 * Sorts object keys at every depth so that key order from MediaWiki's re-encoding does not matter.
+	 */
+	private static function canonical( array $value ): array {
+		foreach ( $value as $key => $item ) {
+			if ( is_array( $item ) ) {
+				$value[$key] = self::canonical( $item );
+			}
+		}
+		ksort( $value, SORT_STRING );
+		return $value;
 	}
 
 	private function releaseText(): string {
