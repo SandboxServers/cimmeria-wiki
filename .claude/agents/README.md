@@ -19,7 +19,7 @@ Each agent is one file here with a fixed tool set and model. No agent holds a wi
 | `security-reviewer` | opus | Read-only security review against the design and gates |
 | `backup-warden` | haiku | Backup checks and restore drills |
 | `patrol-assistant` | haiku | Patrol digest; never patrols |
-| `incident-watcher` | sonnet | Detects incidents and pages; holds no switch |
+| `incident-watcher` | sonnet | Detects incidents and pages; holds no block, revert or switch power |
 | `docs-writer` | sonnet | Repository docs, runbooks, Help and Project drafts |
 | `memory-curator` | sonnet | Drafts Agent Lessons and Advice entries |
 | `packet-coder` | haiku | Implements one work packet and commits locally |
@@ -31,7 +31,7 @@ Scripts that are not agents (a script, no model):
 
 | Script | Role |
 |---|---|
-| `publisher` | The only path to the live wiki, against an approved hash and base revision |
+| `publisher` | The only path for agent output to the live wiki: saves the exact bytes, refused on a stale base revision, every edit tagged `cimwiki-ai` |
 | `sync-bot` | Installs the signed template and module bundle in a release |
 | `import-bot` | Imports the signed data export into `Record:` |
 | `visual-qa` | Renders the viewport matrix and inspections |

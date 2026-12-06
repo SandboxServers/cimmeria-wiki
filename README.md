@@ -14,8 +14,8 @@ The public wiki for Stargate Worlds (SGW), kept as a repository: the page source
 docs/style/ docs/runbooks/ docs/campaigns/
 tools/dev/             bootstrap.ps1 test.ps1
 tools/ci/              check_layout.py check_workflows.py check_evidence.py
-wikilib/               __init__.py evidence.py canonical.py manifest.py approval.py signing.py
-                       mwapi.py stack.py publisher.py review_mirror.py updater/ (wave 3-4)
+wikilib/               __init__.py evidence.py canonical.py manifest.py signing.py
+                       mwapi.py stack.py publisher.py review_mirror.py (wave 3)
 stack/                 compose.yaml versions.lock.json stack.ps1
   mediawiki/           Dockerfile LocalSettings.php
   overlays/            *.php (opt-in config, one file per experiment)
