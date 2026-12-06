@@ -189,6 +189,9 @@ class RightsMatrixTests(ContractTest):
         if self._fence_off(overlays):
             self.skipTest("p0-fence-off run: only (B) for the bot roles")
         namespaces = namespaces_for(self._policy(overlays))
+        # Log every role in before the flag: MediaWiki refuses login while read-only.
+        for role in ROLES:
+            self.api(role)
         set_flag(ROOT, "read-only", "WB-12 read-only probe")
         observations = []
         for role in ROLES:
