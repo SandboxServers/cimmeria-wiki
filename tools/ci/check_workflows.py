@@ -21,7 +21,9 @@ SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 ALLOWED_SECRETS = {"GITHUB_TOKEN"}
 # WB-19a: the local-only waiver (release.ps1 promote -LocalOnly, check_promote --local-only) is for local
 # drills and contract tests only. It must never appear in a workflow, so a CI promote cannot skip the pinned rule.
-LOCAL_ONLY = re.compile(r"--local-only|-LocalOnly")
+# Case-insensitive, and an abbreviation counts: -Local, -LocalO, -localonly, --local (a prefix of --local-only).
+# Not matched: a longer word such as --localhost, or a flag with more after it.
+LOCAL_ONLY = re.compile(r"(?<![\w-])--?local(?:-?o(?:n(?:l(?:y)?)?)?)?(?![\w-])", re.IGNORECASE)
 VERIFY = re.compile(r"cosign\s+verify-blob\b")
 # WB-18 hotfix: imagetools create must copy the digest as-is (--prefer-index=false).
 IMAGETOOLS_CREATE = re.compile(r"imagetools\s+create\b")

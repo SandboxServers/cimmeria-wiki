@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REAL_DIR = ROOT / ".github" / "workflows"
 sys.path.insert(0, str(ROOT / "tools" / "ci"))
 
-from check_workflows import problems  # noqa: E402
+from check_workflows import LOCAL_ONLY, problems  # noqa: E402
 
 
 class WorkflowPolicy(unittest.TestCase):
@@ -86,6 +86,24 @@ class WorkflowPolicy(unittest.TestCase):
                             "on:\n  workflow_dispatch:\n# stack/release/release.ps1 promote -LocalOnly\n")
         self.assertEqual(found, [
             "image.yml: contains --local-only or -LocalOnly, which are for local drills only"])
+
+    def test_local_only_abbreviations_and_case_are_matched(self):
+        for flag in ("-LocalOnly", "-localonly", "-LOCALONLY", "-LocalO", "-localo", "-Local",
+                     "--local-only", "--LOCAL-ONLY", "--local", "--local=1", "-LocalOnly:$true"):
+            with self.subTest(flag=flag):
+                self.assertIsNotNone(LOCAL_ONLY.search(f"run: x {flag}"))
+
+    def test_local_only_lookalikes_are_not_matched(self):
+        for text in ("--localhost", "-Localized", "--local-only-x", "git-local", "localonly", "Local",
+                     "--local_only", "-LocalOnlyX"):
+            with self.subTest(text=text):
+                self.assertIsNone(LOCAL_ONLY.search(f"run: x {text}"))
+
+    def test_local_only_abbreviation_in_a_workflow_is_rejected(self):
+        found = self.mutate("ci.yml", "permissions: {}\n",
+                            "permissions: {}\n# python tools/release/check_promote.py --localo\n")
+        self.assertEqual(found, [
+            "ci.yml: contains --local-only or -LocalOnly, which are for local drills only"])
 
     # WB-17 job-level rules. Reverting a rule makes its test fail: the mutated file then
     # yields no problem (or the wrong one), so the exact-list assertion fails.
