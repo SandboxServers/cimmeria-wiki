@@ -1,0 +1,14 @@
+{
+  "note": "Synthetic numeric forms for WB-19a. Not seed data and not original, retail or 2009 content.",
+  "version": "synthetic-numeric-forms-1",
+  "records": {
+    "Record:Synthetic numeric form 1.0": "{\"v\":1.0}",
+    "Record:Synthetic numeric form 1": "{\"v\":1}",
+    "Record:Synthetic numeric form -0.0": "{\"v\":-0.0}",
+    "Record:Synthetic numeric form 1e3": "{\"v\":1e3}",
+    "Record:Synthetic numeric form 0.1": "{\"v\":0.1}",
+    "Record:Synthetic numeric form large integer": "{\"v\":9007199254740993}",
+    "Record:Synthetic numeric form empty object": "{}",
+    "Record:Synthetic numeric form empty array": "[]"
+  }
+}

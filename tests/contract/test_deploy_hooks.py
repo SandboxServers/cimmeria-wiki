@@ -11,6 +11,7 @@ Each test resets the flags it uses. Restore is last in the class order because i
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -365,10 +366,35 @@ class DeployHooksTest(ContractTest):
             actual = json.loads(done.stdout.strip())
         except ValueError:
             actual = done.stdout.strip()
-        self._check("strict compare: 1e3 and 1000 differ, 0 and false differ, 1e3 float and 1000 int differ, "
-                    "key order and CRLF/trailing whitespace are tolerated", {
-                        "string-1e3": "differ", "zero-vs-false": "differ", "int-vs-float": "differ",
+        self._check("strict compare: 1e3 and 1000 differ as strings, 0 and false differ, an integral float and "
+                    "its int are equal (WB-19a rule), {} and [] differ, key order and CRLF/trailing whitespace "
+                    "are tolerated", {
+                        "string-1e3": "differ", "zero-vs-false": "differ", "int-vs-float": "same",
                         "key-order": "same", "crlf-trailing": "same", "empty-object-vs-array": "differ"}, actual)
+
+    def test_numeric_forms_install_twice_adds_one_revision_each(self) -> None:
+        # WB-19a step 5. The synthetic numeric-forms fixture is copied into this web container as its data export;
+        # tearDownClass recreates web from the stack default, which drops the copy. The first install writes one
+        # revision per record, and the second writes nothing and does not refuse.
+        fixture = ROOT / "tests" / "fixtures" / "release" / "numeric-forms.json"
+        data = json.loads(fixture.read_text(encoding="utf-8"))
+        digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+        copied = _run(_compose(self.stack.project, "cp", str(fixture), "web:/cimwiki/release/data-export.json"))
+        self._check("numeric-forms fixture copied in as the data export", 0, copied.returncode)
+        flags = [x for key, value in {"CIMWIKI_DATA_SHA256": digest, "CIMWIKI_DATA_VERSION": data["version"]}.items()
+                 for x in ("-e", f"{key}={value}")]
+        install = ["php", "/var/www/html/maintenance/run.php", "CimWikiGuard:InstallRelease"]
+        titles = sorted(data["records"])
+        api = self.api("sysop")
+        first = _run(_compose(self.stack.project, "exec", "-T", *flags, "web", *install))
+        self._check("first install of numeric-forms exits 0", 0, first.returncode)
+        counts = {title: len(api.revisions(title, limit=50)) for title in titles}
+        self._check("first install gives one revision per record", {title: 1 for title in titles}, counts)
+        second = _run(_compose(self.stack.project, "exec", "-T", *flags, "web", *install))
+        self._check("second install of numeric-forms exits 0 with no refusal", 0, second.returncode)
+        self._check("second install changes nothing", True, "changed=0" in second.stdout)
+        self._check("second install keeps one revision per record", counts,
+                    {title: len(api.revisions(title, limit=50)) for title in titles})
 
     def test_v2_probe_env_and_table_are_present(self) -> None:
         env = _run(_compose(self.stack.project, "exec", "-T", "web", "sh", "-c", 'printf %s "$CIMWIKI_PROBE_SCHEMA"'))

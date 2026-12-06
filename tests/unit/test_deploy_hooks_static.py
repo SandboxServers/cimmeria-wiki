@@ -6,6 +6,7 @@ The live behaviour (exit 75, dump, install, health) is proven by tests/contract/
 
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -17,6 +18,7 @@ POST = HOOKS / "post-update.sh"
 ENTRY = HOOKS / "entrypoint.sh"
 INSTALL = ROOT / "stack" / "extensions" / "CimWikiGuard" / "maintenance" / "InstallRelease.php"
 DOCKERFILE = ROOT / "stack" / "release" / "Dockerfile.release"
+NUMERIC_FORMS = ROOT / "tests" / "fixtures" / "release" / "numeric-forms.json"
 
 
 def _read(path: Path) -> str:
@@ -255,6 +257,41 @@ class InstallReleaseTest(unittest.TestCase):
         self.assertNotIn("json_decode( $a, true )", self.text)
         self.assertNotIn("json_decode( $b, true )", self.text)
         self.assertIn("$out = new stdClass();", self.text)
+
+    def test_integral_floats_compare_as_ints_within_the_int64_range(self) -> None:
+        # WB-19a step 5 rule: 1.0 equals 1 and -0.0 equals 0; the cut-off is the 64-bit int range.
+        self.assertIn("is_float( $value ) && floor( $value ) === $value", self.text)
+        self.assertIn("$value >= (float)PHP_INT_MIN && $value < (float)PHP_INT_MAX", self.text)
+        self.assertNotIn("9.2e18", self.text)
+        self.assertIn("return (int)$value;", self.text)
+
+
+class NumericFormsFixtureTest(unittest.TestCase):
+    """The synthetic fixture for the numeric-form rule (WB-19a step 5). Read as data, never installed here."""
+
+    def setUp(self) -> None:
+        self.data = json.loads(_read(NUMERIC_FORMS))
+
+    def test_fixture_is_marked_synthetic_and_has_the_install_shape(self) -> None:
+        self.assertIn("Synthetic", self.data["note"])
+        self.assertIn("Not seed data", self.data["note"])
+        self.assertIsInstance(self.data["version"], str)
+        self.assertIsInstance(self.data["records"], dict)
+
+    def test_every_title_is_in_the_record_namespace(self) -> None:
+        for title in self.data["records"]:
+            self.assertTrue(title.startswith("Record:Synthetic numeric form "), title)
+
+    def test_fixture_covers_each_listed_form(self) -> None:
+        texts = set(self.data["records"].values())
+        for form in ('{"v":1.0}', '{"v":1}', '{"v":-0.0}', '{"v":1e3}', '{"v":0.1}',
+                     '{"v":9007199254740993}', "{}", "[]"):
+            self.assertIn(form, texts)
+
+    def test_every_text_is_a_json_string_that_parses(self) -> None:
+        for title, text in self.data["records"].items():
+            self.assertIsInstance(text, str, title)
+            json.loads(text)
 
 class DockerfileReleaseTest(unittest.TestCase):
     def setUp(self) -> None:

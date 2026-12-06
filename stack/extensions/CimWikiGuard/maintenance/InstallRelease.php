@@ -150,9 +150,10 @@ class InstallRelease extends Maintenance {
 	 * and a JSON page is re-encoded on save (the release page comes back beautified). The stored and the baked
 	 * text are the same when they match after that, or when both decode to the same JSON value.
 	 *
-	 * The JSON rule (WB-19a): objects are decoded as objects, so {} and [] stay different. Numbers, strings,
-	 * booleans and null compare exactly as PHP decodes them, so "1000" and 1000 differ, and 0 and false differ.
-	 * Object keys are sorted at every depth, so key order does not matter.
+	 * The JSON rule (WB-19a): objects are decoded as objects, so {} and [] stay different. A number that is integral
+	 * and within the 64-bit int range compares as that int, so 1.0, 1, 1e3 and 1000 are equal, and -0.0 equals 0.
+	 * Other numbers compare exactly as PHP decodes them. Strings, booleans and null compare exactly, so "1000" and
+	 * 1000 differ, and 0 and false differ. Object keys are sorted at every depth, so key order does not matter.
 	 */
 	private static function same( ?string $stored, string $baked ): bool {
 		$a = rtrim( str_replace( "\r\n", "\n", (string)$stored ) );
@@ -174,11 +175,14 @@ class InstallRelease extends Maintenance {
 	}
 
 	/**
-	 * Applies the key rule of same() at every depth. Returns a value with the same JSON shape.
+	 * Applies the number and key rule of same() at every depth. Returns a value with the same JSON shape.
 	 *
 	 * @return mixed
 	 */
 	private static function normal( $value ) {
+		if ( is_float( $value ) && floor( $value ) === $value && $value >= (float)PHP_INT_MIN && $value < (float)PHP_INT_MAX ) {
+			return (int)$value;
+		}
 		if ( is_array( $value ) ) {
 			return array_map( static fn ( $item ) => self::normal( $item ), $value );
 		}
