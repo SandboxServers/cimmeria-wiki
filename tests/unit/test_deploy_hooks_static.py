@@ -191,6 +191,12 @@ class InstallReleaseTest(unittest.TestCase):
     def test_returns_class_name_for_run_php(self) -> None:
         self.assertIn("return InstallRelease::class;", self.text)
 
+    def test_header_says_only_a_preflight_refusal_writes_nothing(self) -> None:
+        header = self.text.split("require_once", 1)[0]
+        self.assertIn("so a preflight refusal writes nothing", header)
+        self.assertNotIn("so a refusal writes nothing", header)
+        self.assertIn("leaves the pages saved before it in place", header)
+
     def test_save_is_confirmed_by_reading_back_not_by_a_method_1_47_lacks(self) -> None:
         # MediaWiki 1.47 has no PageUpdater::wasSaved(); calling it failed every install.
         self.assertNotIn("wasSaved", self.text)

@@ -3,7 +3,8 @@
 //   php maintenance/run.php CimWikiGuard:InstallRelease
 // Reads /cimwiki/release/bundle.json and data-export.json. Each file must match the SHA-256 that the
 // image carries in CIMWIKI_BUNDLE_SHA256 / CIMWIKI_DATA_SHA256. Every page is permission-checked and
-// validated before the first write, so a refusal writes nothing. Then the pages that differ are
+// validated before the first write, so a preflight refusal writes nothing. A refusal after the first
+// write (a save that does not read back) leaves the pages saved before it in place. Then the pages that differ are
 // written: bundle pages as the sync bot, Record: pages as the import bot, and last the release page
 // MediaWiki:Cimwiki-release.json as the sync bot. Pages already equal to the baked text are skipped.
 // Exit 1 on any refusal.
