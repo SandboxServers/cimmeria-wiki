@@ -1,5 +1,5 @@
 # Throwaway MediaWiki stack for P0 and P1 (WB-09). Docker on this workstation, loopback ports only.
-# Usage: stack.ps1 fetch | up [-Overlay <names>] | accounts | status | down | checkpoint <dir> | restore <path>
+# Usage: stack.ps1 fetch | up [-Overlay <names>] [-ComposeOverride <file>] | accounts | status | down | checkpoint <dir> | restore <path>
 # checkpoint writes <dir>\db.sql.gz and <dir>\images.tar.gz. restore takes such a directory, or one *.sql.gz
 # file for the database only (WB-18b, ruling 1). The Moderation stash is inside both (ruling 2).
 [CmdletBinding()]
@@ -8,6 +8,7 @@ param(
     [ValidateSet('fetch', 'up', 'accounts', 'status', 'down', 'checkpoint', 'restore')]
     [string]$Command,
     [string[]]$Overlay = @(),
+    [string]$ComposeOverride,
     [Parameter(Position = 1)]
     [string]$Path
 )
@@ -28,6 +29,9 @@ $CheckpointsDir = Join-Path $StateDir 'checkpoints'
 # Names inside a checkpoint directory (WB-18b, ruling 1).
 $CheckpointDbName = 'db.sql.gz'
 $CheckpointImagesName = 'images.tar.gz'
+# Compose override for up (WB-18c). Holds the override path relative to stack/, or is absent.
+$OverrideRecordPath = Join-Path $StateDir 'compose-override.txt'
+$RegistryEnvPath = Join-Path $StateDir 'release\registry.env'
 
 # C4 test roles. Groups are comma-separated for createAndPromote --custom-groups.
 $Roles = @(
@@ -83,10 +87,31 @@ function Test-BucketOverlay {
     return (Test-Path -LiteralPath (Join-Path $StateDir 'overlays-active\p1-bucket.php') -PathType Leaf)
 }
 
+# Full path of the compose override recorded by up, or $null when none is recorded.
+function Get-OverrideFile {
+    if (-not (Test-Path -LiteralPath $OverrideRecordPath -PathType Leaf)) { return $null }
+    return Join-Path $StackDir (Get-Content -LiteralPath $OverrideRecordPath -Raw).Trim()
+}
+
+# Checks -ComposeOverride and returns its path relative to stack/. The file must exist under stack/.
+function Resolve-OverrideRelPath([string]$Given) {
+    $full = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $Given))
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "compose override not found: $Given" }
+    $prefix = $StackDir.TrimEnd('\') + '\'
+    if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw "compose override must be a file under stack/: $Given" }
+    return $full.Substring($prefix.Length)
+}
+
 # Compose project flags. compose.bucket.yaml joins only while p1-bucket is active; the base stack is unchanged.
+# While an override is recorded, its file joins, and registry.env joins as an env file when it exists.
 function Get-ComposeFlags {
     $flags = @('-p', $Project, '--project-directory', $StackDir, '-f', $ComposePath)
     if (Test-BucketOverlay) { $flags += @('-f', $BucketOverridePath) }
+    $override = Get-OverrideFile
+    if ($override) {
+        $flags += @('-f', $override)
+        if (Test-Path -LiteralPath $RegistryEnvPath -PathType Leaf) { $flags += @('--env-file', $RegistryEnvPath) }
+    }
     return $flags
 }
 
@@ -164,6 +189,7 @@ function Invoke-Fetch {
 }
 
 function Invoke-Up {
+    $overrideRel = if ($ComposeOverride) { Resolve-OverrideRelPath $ComposeOverride } else { $null }
     $lock = Get-Lock
     foreach ($prop in $lock.extensions.PSObject.Properties) {
         if (-not (Test-Path -LiteralPath (Join-Path $StackDir "vendor\$($prop.Name)\.git"))) {
@@ -180,6 +206,12 @@ function Invoke-Up {
 
     foreach ($d in @('state', 'state\flags', 'state\logs', 'state\checkpoints', 'state\overlays-active')) {
         New-Item -ItemType Directory -Force -Path (Join-Path $StackDir $d) | Out-Null
+    }
+    # up without -ComposeOverride drops an override recorded by an earlier up.
+    if ($overrideRel) {
+        [IO.File]::WriteAllText($OverrideRecordPath, $overrideRel + "`n")
+    } else {
+        Remove-Item -LiteralPath $OverrideRecordPath -Force -ErrorAction SilentlyContinue
     }
     $active = Join-Path $StateDir 'overlays-active'
     Get-ChildItem -LiteralPath $active -Force | Remove-Item -Force
@@ -314,7 +346,16 @@ function Invoke-Status {
 
 function Invoke-Down {
     if (Test-Path -LiteralPath $EnvPath -PathType Leaf) {
-        Invoke-ComposeRaw @('down', '-v', '--rmi', 'local') | Out-Host
+        # registry.env is gone while an override is recorded: compose needs REG_PORT to parse the override.
+        # A placeholder is set for this call only, and restored at once.
+        $savedPort = $env:REG_PORT
+        $placeholder = ($null -ne (Get-OverrideFile)) -and -not (Test-Path -LiteralPath $RegistryEnvPath -PathType Leaf)
+        if ($placeholder) { $env:REG_PORT = '1' }
+        try {
+            Invoke-ComposeRaw @('down', '-v', '--rmi', 'local') | Out-Host
+        } finally {
+            $env:REG_PORT = $savedPort
+        }
     } else {
         Write-Output 'down: no state/.env; nothing to compose down'
     }
@@ -404,6 +445,8 @@ function Invoke-Restore {
     Wait-Until -TimeoutSeconds 180 -What 'siteinfo after restore' -Check { $null -ne (Get-SiteInfo $server) }
     Write-Output "restore status=ok source=$src images=$($withImages.ToString().ToLowerInvariant())"
 }
+
+if ($ComposeOverride -and $Command -ne 'up') { throw '-ComposeOverride is accepted only with up' }
 
 switch ($Command) {
     'fetch' { Invoke-Fetch }
