@@ -247,8 +247,11 @@ jobs:
           fi
       - name: Promote check
         run: python3 tools/release/check_promote.py --manifest manifest.json --digest "$DIGEST" --labels-json labels.json --repository "$IMAGE_REPO"
+      # --prefer-index=false copies the verified digest unchanged, so :live equals it.
+      # The default (true) wraps a single-platform digest in a new index, and the
+      # Confirm step below then fails. Rollback runs this same step.
       - name: Move :live to the verified digest
-        run: docker buildx imagetools create --tag "$IMAGE_REPO:live" "$IMAGE_REPO@$DIGEST"
+        run: docker buildx imagetools create --prefer-index=false --tag "$IMAGE_REPO:live" "$IMAGE_REPO@$DIGEST"
       - name: Confirm :live points at the digest
         run: |
           LIVE=$(docker buildx imagetools inspect "$IMAGE_REPO:live" --format '{{json .Manifest.Digest}}' | jq -r .)
