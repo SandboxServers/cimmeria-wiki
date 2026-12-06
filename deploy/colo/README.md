@@ -6,7 +6,7 @@ This folder is a template for the colo host. Nothing in this repository deploys 
 
 Four services: `db` (MariaDB 11.4), `web` (the GHCR image `ghcr.io/sandboxservers/cimmeria-wiki:live`), `files` (nginx) and `watchtower`. Only `web` carries the Watchtower enable label. `db`, `files`, `web` and `watchtower` carry the scope label `cimwiki`. Watchtower polls every 300 seconds (five minutes), runs with `--label-enable`, and runs with `--enable-lifecycle-hooks`. It does not run `--cleanup`, so the previous image stays on the host for a fast rollback pull.
 
-No port is published. Caddy on the colo reaches `web` and `files` over the external network named by `CIMWIKI_EDGE_NETWORK`.
+No port is published. Caddy on the colo reaches `web` and `files` over the external network named by `CIMWIKI_EDGE_NETWORK`. The service names `web` and `files` are shared on that external network, so if another project on the host already uses those names, give this stack a project-prefixed alias or a dedicated edge network.
 
 ## Where the guarantee comes from
 
