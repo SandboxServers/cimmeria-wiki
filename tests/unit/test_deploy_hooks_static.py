@@ -1,0 +1,183 @@
+"""Static tests for the in-image deploy hooks, the entrypoint and Dockerfile.release (WB-18b, contract C10).
+
+Nothing runs here: the scripts are read as text and the order of their steps is checked by position.
+The live behaviour (exit 75, dump, install, health) is proven by tests/contract/test_deploy_hooks.py.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+HOOKS = ROOT / "stack" / "release" / "hooks"
+PRE = HOOKS / "pre-update.sh"
+POST = HOOKS / "post-update.sh"
+ENTRY = HOOKS / "entrypoint.sh"
+DOCKERFILE = ROOT / "stack" / "release" / "Dockerfile.release"
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _pos(text: str, needle: str) -> int:
+    """Index of the first needle; fails the test when it is missing."""
+    index = text.find(needle)
+    if index < 0:
+        raise AssertionError(f"missing in script: {needle!r}")
+    return index
+
+
+class HookFilesTest(unittest.TestCase):
+    def test_hook_scripts_are_lf_posix_sh(self) -> None:
+        for path in (PRE, POST, ENTRY):
+            raw = path.read_bytes()
+            self.assertNotIn(b"\r", raw, f"{path.name} must be LF")
+            self.assertTrue(_read(path).startswith("#!/bin/sh\n"), path.name)
+            self.assertIn("set -eu", _read(path), path.name)
+
+    def test_entrypoint_starts_post_update_then_execs_stock_entrypoint(self) -> None:
+        text = _read(ENTRY)
+        self.assertIn("/cimwiki/hooks/post-update.sh &", text)
+        self.assertRegex(text, r'exec docker-php-entrypoint "\$@"')
+        self.assertLess(_pos(text, "post-update.sh &"), _pos(text, "exec docker-php-entrypoint"))
+
+
+class PreUpdateTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = _read(PRE)
+
+    def test_read_only_exits_75_before_any_write(self) -> None:
+        # Ruling: read-only skips the whole update, the dump included, and writes nothing.
+        self.assertRegex(self.text, r'\[ -e "\$FLAGS/read-only" \]; then\s+echo[^\n]*\s+exit 75')
+        guard = _pos(self.text, '"$FLAGS/read-only"')
+        self.assertLess(guard, _pos(self.text, 'mkdir -p "$CKPT"'))
+        self.assertLess(guard, _pos(self.text, '> "$FLAGS/deploy-mode"'))
+        self.assertLess(guard, _pos(self.text, "mariadb-dump"))
+
+    def test_human_deploy_mode_is_never_overwritten(self) -> None:
+        self.assertIn("deploy_flag_is_ours() {", self.text)
+        self.assertIn("'deploy '*) return 0 ;;", self.text)
+        self.assertRegex(self.text, r'\[ -e "\$FLAGS/deploy-mode" \] && ! deploy_flag_is_ours; then')
+        self.assertLess(_pos(self.text, "! deploy_flag_is_ours"), _pos(self.text, '> "$FLAGS/deploy-mode"'))
+        # The flag is written only when none exists, so an earlier failed deploy is kept as it is.
+        self.assertRegex(self.text, r'if \[ ! -e "\$FLAGS/deploy-mode" \]; then')
+
+    def test_dump_is_partial_then_tested_then_renamed_then_pruned(self) -> None:
+        partial = _pos(self.text, 'PART="$CKPT/$TS.sql.gz.partial"')
+        dump = _pos(self.text, "mariadb-dump")
+        test = _pos(self.text, 'gzip -t "$PART"')
+        rename = _pos(self.text, 'mv -f "$PART" "$FINAL"')
+        prune = _pos(self.text, "# Prune only after")
+        self.assertLess(partial, dump)
+        self.assertLess(dump, test)
+        self.assertLess(test, rename)
+        self.assertLess(rename, prune)
+
+    def test_keeps_the_newest_three_and_drops_stale_partials(self) -> None:
+        self.assertRegex(self.text, r"(?m)^KEEP=3$")
+        self.assertIn('if [ "$n" -gt "$KEEP" ]; then', self.text)
+        self.assertIn('rm -f "$CKPT"/*.partial', self.text)
+        self.assertIn("grep -E '^[0-9]{8}T[0-9]{6}Z\\.sql\\.gz$'", self.text)
+
+    def test_dump_flags_and_timestamp_name(self) -> None:
+        self.assertIn("mariadb-dump --single-transaction --quick --no-tablespaces", self.text)
+        self.assertIn("-h db -u wiki wiki", self.text)
+        self.assertIn("TS=$(date -u +%Y%m%dT%H%M%SZ)", self.text)
+
+    def test_failure_removes_the_flag_this_run_wrote(self) -> None:
+        self.assertRegex(self.text, r'if \[ "\$WROTE_FLAG" = 1 \]; then\s+rm -f "\$FLAGS/deploy-mode"')
+        self.assertIn("exit 75", self.text)
+
+
+class PostUpdateTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = _read(POST)
+
+    def test_body_runs_under_flock(self) -> None:
+        self.assertIn("exec flock /tmp/cimwiki-post-update.lock sh", self.text)
+        self.assertIn('CIMWIKI_POST_UPDATE_LOCKED', self.text)
+        self.assertLess(_pos(self.text, "exec flock"), _pos(self.text, "update.php\" --quick"))
+
+    def test_read_only_exits_0_without_writing(self) -> None:
+        self.assertRegex(self.text, r'\[ -e "\$FLAGS/read-only" \]; then\s+echo[^\n]*\s+exit 0')
+        guard = _pos(self.text, '"$FLAGS/read-only"')
+        self.assertLess(guard, _pos(self.text, "update.php\" --quick"))
+        self.assertLess(guard, _pos(self.text, "CimWikiGuard:InstallRelease"))
+
+    def test_waits_for_web_then_runs_steps_in_order(self) -> None:
+        self.assertIn("http://localhost/api.php", self.text)
+        self.assertIn("-ge 120", self.text)
+        order = [
+            _pos(self.text, "update.php\" --quick"),
+            _pos(self.text, "CimWikiGuard:InstallRelease"),
+            _pos(self.text, "health-main-page"),
+            _pos(self.text, "deploy-mode cleared"),
+        ]
+        self.assertEqual(order, sorted(order))
+
+    def test_deploy_mode_cleared_only_when_content_is_a_deploy(self) -> None:
+        self.assertIn("deploy_flag_is_ours() {", self.text)
+        clear = _pos(self.text, 'rm -f "$FLAGS/deploy-mode"')
+        self.assertLess(_pos(self.text, "if deploy_flag_is_ours; then"), clear)
+        self.assertIn("fail deploy-mode-human-hold", self.text)
+
+    def test_failure_leaves_flag_logs_one_line_and_exits_1(self) -> None:
+        self.assertIn("deploy-mode left set", self.text)
+        self.assertIn('>> "$LOGS/deploy.log"', self.text)
+        # fail() never clears the flag: the body of fail() has no rm of deploy-mode.
+        fail_body = re.search(r"fail\(\) \{([\s\S]*?)\n\}", self.text)
+        self.assertIsNotNone(fail_body)
+        self.assertNotIn("rm -f", fail_body.group(1))
+        self.assertIn("exit 1", fail_body.group(1))
+
+
+class DockerfileReleaseTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = _read(DOCKERFILE)
+
+    def test_labels_keep_their_names(self) -> None:
+        for label in (
+            "org.cimwiki.bundle.sha256=",
+            "org.cimwiki.data.sha256=",
+            "org.cimwiki.data.version=",
+            "org.cimwiki.needs-update-php=",
+            "org.cimwiki.source-commit=",
+        ):
+            self.assertIn(label, self.text)
+
+    def test_env_carries_the_label_values_inside_the_image(self) -> None:
+        for key in (
+            "CIMWIKI_BUNDLE_SHA256=${BUNDLE_SHA256}",
+            "CIMWIKI_DATA_SHA256=${DATA_SHA256}",
+            "CIMWIKI_DATA_VERSION=${DATA_VERSION}",
+            "CIMWIKI_SOURCE_COMMIT=${SOURCE_COMMIT}",
+            "CIMWIKI_NEEDS_UPDATE_PHP=${NEEDS_UPDATE_PHP}",
+        ):
+            self.assertIn(key, self.text)
+
+    def test_watchtower_lifecycle_hooks_and_timeouts_in_minutes(self) -> None:
+        self.assertIn("com.centurylinklabs.watchtower.lifecycle.pre-update=/cimwiki/hooks/pre-update.sh", self.text)
+        self.assertIn("com.centurylinklabs.watchtower.lifecycle.post-update=/cimwiki/hooks/post-update.sh", self.text)
+        self.assertIn("com.centurylinklabs.watchtower.lifecycle.pre-update-timeout=5", self.text)
+        self.assertIn("com.centurylinklabs.watchtower.lifecycle.post-update-timeout=5", self.text)
+
+    def test_entrypoint_wrapper_and_cmd_are_restated(self) -> None:
+        self.assertIn('ENTRYPOINT ["/cimwiki/hooks/entrypoint.sh"]', self.text)
+        self.assertIn('CMD ["apache2-foreground"]', self.text)
+
+    def test_paths_are_created_and_hooks_copied(self) -> None:
+        self.assertIn("COPY hooks/ /cimwiki/hooks/", self.text)
+        self.assertIn("mkdir -p /cimwiki/flags /cimwiki/checkpoints /cimwiki/logs", self.text)
+        self.assertIn("chmod 0755 /cimwiki/hooks/*.sh", self.text)
+
+    def test_tools_are_installed_only_when_missing(self) -> None:
+        self.assertIn("command -v mariadb-dump", self.text)
+        self.assertIn("command -v curl", self.text)
+        self.assertIn("mariadb-client curl", self.text)
+
+
+if __name__ == "__main__":
+    unittest.main()
