@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 import subprocess
 import time
 import urllib.error
@@ -326,3 +327,77 @@ def push_tampered_live(version: str) -> str:
     _docker(["tag", TAMPER_TAG, live], "docker tag tampered :live")
     _docker(["push", live], "docker push tampered :live")
     return tampered_id
+
+
+# Helpers for D5 and D7 (WB-19b2 piece C). Each is used by tests/contract/test_deploy_drills_c.py.
+
+REGISTRY_SERVICE = "registry"
+REGISTRY_REPO_NAME = re.compile(r"[^a-z0-9_-]")
+# Phrases that name a registry connection failure in Watchtower's output (matched case-insensitively). Generic
+# words such as "error" are left out so an unrelated line cannot satisfy the D7 check. The drill records which
+# phrases matched, not the lines themselves. Best-effort reading: the first live run decides whether it is enough.
+REGISTRY_FAILURE_WORDS = ("connection refused", "dial tcp", "no such host", "i/o timeout", "unauthorized")
+
+
+def set_flag(name: str, text: str = "on\n") -> None:
+    """Create a flag file under stack/state/flags (read-only is the only flag set this way here)."""
+    FLAGS.mkdir(parents=True, exist_ok=True)
+    (FLAGS / name).write_text(text, encoding="utf-8")
+
+
+def pass_log(done: subprocess.CompletedProcess) -> str:
+    """The combined stdout and stderr of one Watchtower pass (Watchtower logs to both)."""
+    return _output(done)
+
+
+def registry_project() -> str:
+    """The compose project release.ps1 gives the loopback registry: cimwiki-<worktree leaf>-reg."""
+    leaf = REGISTRY_REPO_NAME.sub("-", ROOT.name.lower())
+    return f"cimwiki-{leaf}-reg"
+
+
+def registry_container() -> str:
+    """The id of the loopback registry container, found by its compose labels (works while it is stopped).
+    Raises unless exactly one container matches."""
+    ids = _must(_run(["docker", "container", "ls", "-aq",
+                      "--filter", f"label=com.docker.compose.project={registry_project()}",
+                      "--filter", f"label=com.docker.compose.service={REGISTRY_SERVICE}"], timeout=120),
+                "docker container ls (registry)").split()
+    if len(ids) != 1:
+        raise RuntimeError(f"expected one registry container for {registry_project()}, found {len(ids)}; "
+                           "run stack/release/release.ps1 registry-up")
+    return ids[0]
+
+
+def registry_stop(container: str) -> None:
+    """D7 fault: docker stop the registry container. The volume is kept (never docker compose down -v)."""
+    _must(_run(["docker", "stop", container], timeout=300), "docker stop registry")
+
+
+def registry_answers() -> bool:
+    """True when the loopback registry answers its /v2/ API root with 200 or 401 (401 means it is up)."""
+    url = f"http://127.0.0.1:{registry_port()}/v2/"
+    try:
+        with _NO_PROXY.open(url, timeout=10) as resp:
+            return resp.status == 200
+    except urllib.error.HTTPError as exc:
+        return exc.code == 401
+    except (urllib.error.URLError, OSError):
+        return False
+
+
+def registry_start(container: str, timeout: float = 120) -> None:
+    """Undo registry_stop: docker start the container and wait until the registry answers. Raises on timeout.
+    Used by a drill's addCleanup as well as in the drill body, so it must be safe to call twice."""
+    _must(_run(["docker", "start", container], timeout=300), "docker start registry")
+    deadline = time.monotonic() + timeout
+    while not registry_answers():
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"registry did not answer within {timeout:.0f} s after start")
+        time.sleep(2)
+
+
+def registry_failure_words(output: str) -> list[str]:
+    """The REGISTRY_FAILURE_WORDS found in a Watchtower pass output, in list order (empty when none)."""
+    lowered = output.lower()
+    return [word for word in REGISTRY_FAILURE_WORDS if word in lowered]

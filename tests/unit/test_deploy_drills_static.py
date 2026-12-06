@@ -22,8 +22,10 @@ DRILL_FILES = (
     ROOT / "tests" / "contract" / "deploy_drill_support.py",
     ROOT / "tests" / "contract" / "test_deploy_drills.py",
     ROOT / "tests" / "contract" / "test_deploy_drills_b.py",
+    ROOT / "tests" / "contract" / "test_deploy_drills_c.py",
 )
 B_MODULE = "tests.contract.test_deploy_drills_b"
+C_MODULE = "tests.contract.test_deploy_drills_c"
 IPV4_RE = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])")
 EXPECTED_NAMES = {
     "deploy-good-update", "deploy-failed-pre-update", "deploy-failed-post-update", "deploy-rollback",
@@ -237,6 +239,85 @@ class DeployDrillsBStaticTest(unittest.TestCase):
     def test_b_file_has_no_gates_folder_and_no_ip_literal(self) -> None:
         self.assertNotIn("evidence/gates", self.text)
         self.assertTrue(set(IPV4_RE.findall(self.text)) <= {"127.0.0.1"})
+
+
+class DeployDrillsCStaticTest(unittest.TestCase):
+    """WB-19b2 piece C (D5 and D7): static checks that need no Docker and no stack."""
+
+    def setUp(self) -> None:
+        self.module = importlib.import_module(C_MODULE)
+        self.text = (ROOT / "tests" / "contract" / "test_deploy_drills_c.py").read_text(encoding="utf-8")
+
+    def test_c_module_names_the_d5_and_d7_drills(self) -> None:
+        cls = self.module.DeployDrillsCTest
+        for name in ("test_d5_read_only_skip", "test_d7_registry_down"):
+            self.assertTrue(callable(getattr(cls, name, None)), name)
+
+    def test_c_helpers_exist_in_the_support_module(self) -> None:
+        for name in ("set_flag", "pass_log", "registry_project", "registry_container", "registry_stop",
+                     "registry_start", "registry_answers", "registry_failure_words", "REGISTRY_FAILURE_WORDS",
+                     "REGISTRY_SERVICE"):
+            self.assertTrue(hasattr(sup, name), name)
+
+    def test_c_records_only_its_two_allowed_evidence_names(self) -> None:
+        names = set(re.findall(r'record_evidence\("([a-z-]+)"|_record\("([a-z-]+)"', self.text))
+        flat = {a or b for a, b in names}
+        self.assertEqual(flat, {"deploy-read-only-skip", "deploy-registry-down"})
+        self.assertTrue(flat <= sup.DRILL_EVIDENCE)
+
+    def test_c_ordering_and_preconditions_are_documented(self) -> None:
+        doc = self.module.__doc__ or ""
+        for phrase in ("alphabetically", "setUpClass", "ensure_web", "finally", "D5", "D7", "docker stop",
+                       "addCleanup"):
+            self.assertIn(phrase, doc)
+
+    def test_c_registry_is_stopped_not_removed(self) -> None:
+        support = (ROOT / "tests" / "contract" / "deploy_drill_support.py").read_text(encoding="utf-8")
+        stop_body = support.split("def registry_stop(", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('["docker", "stop", container]', stop_body)
+        self.assertNotIn('"down"', stop_body)
+        self.assertNotIn('"-v"', stop_body)
+        self.assertIn("addCleanup", self.text)
+
+    def test_c_registry_project_name_follows_release_ps1(self) -> None:
+        name = sup.registry_project()
+        self.assertTrue(name.startswith("cimwiki-") and name.endswith("-reg"), name)
+        self.assertRegex(name, r"^[a-z0-9_-]+$")
+
+    def test_registry_failure_words_match_only_listed_phrases(self) -> None:
+        self.assertEqual(sup.registry_failure_words("Get dial tcp: connection refused"),
+                         ["connection refused", "dial tcp"])
+        self.assertEqual(sup.registry_failure_words("update error in an unrelated step"), [])
+
+    def test_set_flag_writes_under_the_flags_folder(self) -> None:
+        original = sup.FLAGS
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                sup.FLAGS = Path(tmp) / "flags"
+                sup.set_flag("read-only")
+                self.assertEqual((sup.FLAGS / "read-only").read_text(encoding="utf-8"), "on\n")
+            finally:
+                sup.FLAGS = original
+
+    def test_d5_and_d7_evidence_records_pass_only_with_every_observation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("deploy-read-only-skip", "deploy-registry-down"):
+                path = sup.record_evidence(name, "fail", _obs(True) + _obs(False), human_noticed=None,
+                                           root=root, stack=FAKE_STACK)
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual((doc["check"], doc["result"], doc["tier"]), (name, "fail", "p0"))
+                self.assertIn("human_noticed=unknown", doc["notes"])
+                self.assertIn("prototype; does not satisfy gate 6", doc["notes"])
+                with self.assertRaises(ValueError):
+                    sup.record_evidence(name, "pass", _obs(True) + _obs(False), human_noticed=None,
+                                        root=root, stack=FAKE_STACK)
+
+    def test_c_file_has_no_gates_folder_and_no_ip_literal(self) -> None:
+        self.assertNotIn("evidence/gates", self.text)
+        self.assertTrue(set(IPV4_RE.findall(self.text)) <= {"127.0.0.1"})
+        support = (ROOT / "tests" / "contract" / "deploy_drill_support.py").read_text(encoding="utf-8")
+        self.assertTrue(set(IPV4_RE.findall(support)) <= {"127.0.0.1"})
 
 
 if __name__ == "__main__":
