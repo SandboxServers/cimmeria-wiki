@@ -1,0 +1,167 @@
+"""Throwaway stack facts for the tests and the harness (WB-10, contract C7).
+
+Reads stack/state written by stack.ps1 (stack.json, accounts.json, .env, overlays-active,
+flags). Nothing here starts or stops Docker, except db_query, which runs one read-only
+statement through docker compose exec. Loopback only; no secret is returned by stack_meta.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+FLAG_NAMES = ("deploy-mode", "read-only")
+DB_NAME = "wiki"
+DB_ROOT_KEY = "CIMWIKI_DB_ROOT_PASSWORD"
+READ_ONLY_SQL = re.compile(r"\s*(select|show)\b", re.IGNORECASE)
+ENV_LINE = re.compile(r"^([A-Z0-9_]+)=(.*)$")
+
+
+@dataclass
+class Account:
+    role: str
+    username: str
+    login: str
+    password: str
+
+
+@dataclass
+class StackInfo:
+    project: str
+    wiki_url: str
+    files_url: str
+    accounts: dict[str, Account]
+
+
+def _state(root: Path) -> Path:
+    return Path(root) / "stack" / "state"
+
+
+def _read_json(path: Path) -> dict:
+    if not path.is_file():
+        raise FileNotFoundError(f"{path.name} is missing; run stack.ps1 up (and accounts)")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError(f"{path.name} must hold a JSON object")
+    return value
+
+
+def _lock(root: Path) -> dict:
+    return _read_json(Path(root) / "stack" / "versions.lock.json")
+
+
+def _env(root: Path) -> dict[str, str]:
+    path = _state(root) / ".env"
+    values: dict[str, str] = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            match = ENV_LINE.match(line)
+            if match:
+                values[match.group(1)] = match.group(2)
+    return values
+
+
+def _overlay_files(root: Path) -> list[Path]:
+    """Active overlays, sorted by name so the order on disk does not matter."""
+    active = _state(root) / "overlays-active"
+    if not active.is_dir():
+        return []
+    return sorted((p for p in active.glob("*.php") if p.is_file()), key=lambda p: p.name)
+
+
+def load_stack(root: Path) -> StackInfo:
+    """Read stack/state/stack.json and accounts.json into a StackInfo."""
+    cfg = _read_json(_state(root) / "stack.json")
+    raw = _read_json(_state(root) / "accounts.json")
+    accounts = {
+        role: Account(role=role, username=str(item["username"]), login=str(item["login"]),
+                      password=str(item["password"]))
+        for role, item in raw.items()
+    }
+    return StackInfo(
+        project=str(cfg["project"]),
+        wiki_url=str(cfg["wiki_url"]),
+        files_url=str(cfg["files_url"]),
+        accounts=accounts,
+    )
+
+
+def config_hash(root: Path) -> str:
+    """sha256 over LocalSettings.php, the active overlays (sorted by name), versions.lock.json,
+    files/nginx.conf, compose.yaml and mediawiki/Dockerfile. Each part is framed by its label
+    and length, so two different layouts never hash the same bytes."""
+    root = Path(root)
+    stack = root / "stack"
+    digest = hashlib.sha256()
+
+    def add(label: str, data: bytes) -> None:
+        digest.update(label.encode("utf-8") + b"\0" + str(len(data)).encode("ascii") + b"\0" + data)
+
+    add("LocalSettings.php", (stack / "mediawiki" / "LocalSettings.php").read_bytes())
+    for path in _overlay_files(root):
+        add(f"overlay/{path.name}", path.read_bytes())
+    add("versions.lock.json", (stack / "versions.lock.json").read_bytes())
+    add("files/nginx.conf", (stack / "files" / "nginx.conf").read_bytes())
+    add("compose.yaml", (stack / "compose.yaml").read_bytes())
+    add("mediawiki/Dockerfile", (stack / "mediawiki" / "Dockerfile").read_bytes())
+    return "sha256:" + digest.hexdigest()
+
+
+def stack_meta(root: Path) -> dict:
+    """The "stack" object of contract C5, built from the lock file and the state folder."""
+    lock = _lock(root)
+    cfg = _read_json(_state(root) / "stack.json") if (_state(root) / "stack.json").is_file() else {}
+    web = str(cfg.get("web_image") or _env(root).get("WEB_IMAGE", ""))
+    return {
+        "mediawiki": str(lock["mediawiki_version"]),
+        "images": {
+            "web": web,
+            "mediawiki": str(lock["mediawiki_image"]),
+            "nginx": str(lock["nginx_image"]),
+        },
+        "extensions": {name: str(item["commit"]) for name, item in lock["extensions"].items()},
+        "database": str(lock["mariadb_image"]),
+        "config_hash": config_hash(root),
+        "overlays": [path.stem for path in _overlay_files(root)],
+    }
+
+
+def db_query(root: Path, sql: str) -> list[list[str]]:
+    """Run one SELECT or SHOW in the wiki database and return rows of tab-split columns.
+
+    Anything that does not start with SELECT or SHOW raises ValueError before Docker is called.
+    The root password is read from state/.env and passed as the -p option (contract C7).
+    """
+    if not READ_ONLY_SQL.match(sql or ""):
+        raise ValueError("db_query accepts only SELECT or SHOW statements")
+    password = _env(root).get(DB_ROOT_KEY, "")
+    if not password:
+        raise RuntimeError(f"{DB_ROOT_KEY} is missing from state/.env; run stack.ps1 up")
+    project = str(_read_json(_state(root) / "stack.json")["project"])
+    compose = str(Path(root) / "stack" / "compose.yaml")
+    cmd = [
+        "docker", "compose", "-p", project, "-f", compose,
+        "exec", "-T", "db", "mariadb", "-N", "-B", "-u", "root", f"-p{password}", DB_NAME, "-e", sql,
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"db_query failed (exit {result.returncode})")
+    return [line.split("\t") for line in result.stdout.splitlines() if line != ""]
+
+
+def set_flag(root: Path, name: str, value: str | None) -> None:
+    """Write state/flags/<name> with value, or remove the flag when value is None."""
+    if name not in FLAG_NAMES:
+        raise ValueError(f"flag must be one of {FLAG_NAMES}")
+    path = _state(root) / "flags" / name
+    if value is None:
+        path.unlink(missing_ok=True)
+        return
+    if "\n" in value or "\r" in value:
+        raise ValueError("flag value must be one line")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(value.encode("utf-8"))
