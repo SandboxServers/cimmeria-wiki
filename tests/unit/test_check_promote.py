@@ -273,7 +273,8 @@ class PinnedRuleTest(unittest.TestCase):
     def test_non_loopback_forms_are_refused(self) -> None:
         # Only 127.0.0.1 may appear as an IP literal in this repository (check-repo), so negatives are hostnames.
         for repository in ("ghcr.io/x", "registry.example.invalid:5000/x", "example.invalid/x", "", None,
-                           "localhost.example/x"):
+                           "localhost.example/x", "127.0.0.1.evil/x", "127.0.0.1@evil/x",
+                           "[::1]@evil.example/x", "[::1]junk/x", "[::1]:5000junk/x"):
             with self.subTest(repository=repository):
                 self.assertFalse(checker.is_loopback(repository))
 

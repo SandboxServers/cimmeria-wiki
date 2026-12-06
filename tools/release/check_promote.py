@@ -77,7 +77,10 @@ def is_loopback(repository: object) -> bool:
     if authority.startswith("["):
         if "]" not in authority:
             return False
-        host = authority[1:].split("]", 1)[0]
+        host, _, rest = authority[1:].partition("]")
+        # After the closing bracket only a port may follow: "[::1]@evil.example" and "[::1]junk" are not loopback.
+        if rest and not re.fullmatch(r":\d+", rest):
+            return False
     else:
         host = authority.split(":", 1)[0]
     if host.lower() == "localhost":
