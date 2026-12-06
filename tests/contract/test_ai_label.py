@@ -10,6 +10,7 @@ ai-edit-label with pass when every case passed, otherwise fail. Accounts are nam
 
 from __future__ import annotations
 
+import json
 import time
 import unittest
 
@@ -36,17 +37,20 @@ def _recent_revids_with_tag(api) -> set[int]:
     return {int(item["revid"]) for item in reply["query"]["recentchanges"]}
 
 
-def _tag_refused(call) -> bool:
-    """True when a tag request is refused: an API error, or core's failure status in the reply.
+def _tag_refused(call) -> tuple[bool, str]:
+    """Whether a tag request is refused, and the reason read from the reply.
 
     Core answers a refused tag change with HTTP 200 and status "failure" in the tag result, so
-    an ApiError alone is not enough to read a refusal.
+    an ApiError alone is not enough to read a refusal. The reason is kept for the evidence.
     """
     try:
         reply = call()
-    except ApiError:
-        return True
-    return any(item.get("status") == "failure" for item in reply.get("tag", []))
+    except ApiError as err:
+        return True, f"api:{err.code}"
+    for item in reply.get("tag", []):
+        if item.get("status") == "failure":
+            return True, "reply:" + json.dumps(item, sort_keys=True)[:300]
+    return False, "accepted"
 
 
 class AiLabelTest(ContractTest):
@@ -102,11 +106,11 @@ class AiLabelTest(ContractTest):
         title = self.unique_title("Agent", "AiLabelRemove")
         revid = self._publish_new(title, "== Remove ==\ntag removal probe")
         sysop = self.api("sysop")
-        refused = _tag_refused(lambda: sysop.post(action="tag", revid=str(revid), remove=TAG,
-                                                  token=sysop.token("csrf")))
+        refused, reason = _tag_refused(lambda: sysop.post(action="tag", revid=str(revid),
+                                                          remove=TAG, token=sysop.token("csrf")))
         still = TAG in _tags_of_revision(sysop, revid)
         self._observe("case 4 sysop remove refused", "refused, tag kept",
-                      f"refused={refused} tag_kept={still}", refused and still)
+                      f"refused={refused} tag_kept={still} reason={reason}", refused and still)
         self.assertTrue(refused)
         self.assertTrue(still)
 
@@ -115,11 +119,11 @@ class AiLabelTest(ContractTest):
         reply = self.api("trusted").edit(title, "== Add ==\nhuman text", "WB-11b human add")
         revid = int(reply["edit"]["newrevid"])
         publisher = self.api("publisher")
-        refused = _tag_refused(lambda: publisher.post(action="tag", revid=str(revid), add=TAG,
-                                                      token=publisher.token("csrf")))
+        refused, reason = _tag_refused(lambda: publisher.post(action="tag", revid=str(revid),
+                                                              add=TAG, token=publisher.token("csrf")))
         tags = _tags_of_revision(self.api("sysop"), revid)
         self._observe("case 5 publisher add refused", "refused, no tag",
-                      f"refused={refused} tags={','.join(tags)}", refused and TAG not in tags)
+                      f"refused={refused} tags={','.join(tags)} reason={reason}", refused and TAG not in tags)
         self.assertTrue(refused)
         self.assertNotIn(TAG, tags)
 

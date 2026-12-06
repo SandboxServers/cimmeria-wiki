@@ -1,0 +1,75 @@
+{
+  "check": "ai-edit-label",
+  "check_commit": "eebabaf86c916425ae4c926ae56256f021dc0fff",
+  "notes": "WB-11b cimwiki-ai tag; prototype result, not a launch gate",
+  "observations": [
+    {
+      "actual": "cimwiki-ai",
+      "expected": "cimwiki-ai",
+      "name": "case 1 edit tag on revision",
+      "ok": true
+    },
+    {
+      "actual": "true",
+      "expected": "true",
+      "name": "case 1 edit in recentchanges by tag",
+      "ok": true
+    },
+    {
+      "actual": "cimwiki-ai",
+      "expected": "cimwiki-ai",
+      "name": "case 2 creation tagged",
+      "ok": true
+    },
+    {
+      "actual": "",
+      "expected": "no cimwiki-ai",
+      "name": "case 3 trusted edit untagged",
+      "ok": true
+    },
+    {
+      "actual": "refused=True tag_kept=True reason=reply:{\"errors\": [{\"code\": \"tags-update-remove-not-allowed-one\", \"message\": \"tags-update-remove-not-allowed-one\", \"params\": [{\"list\": [\"cimwiki-ai\"], \"type\": \"text\"}, 1], \"type\": \"error\"}], \"revid\": 1142, \"status\": \"failure\"}",
+      "expected": "refused, tag kept",
+      "name": "case 4 sysop remove refused",
+      "ok": true
+    },
+    {
+      "actual": "refused=True tags= reason=api:badtags",
+      "expected": "refused, no tag",
+      "name": "case 5 publisher add refused",
+      "ok": true
+    },
+    {
+      "actual": "errors=none seconds=7.3",
+      "expected": "0 errors, under 60 s",
+      "name": "case 6 30 edits in under 60 s",
+      "ok": true
+    },
+    {
+      "actual": "bot_in_rights=False bot_in_groups=False",
+      "expected": "bot absent",
+      "name": "case 7 publisher has no bot",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T12:16:57Z",
+  "result": "pass",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:43c4673a741a1c408adead8c6266efbdf0bdce24a556b8493b5dca8f8cc80a55",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb11b:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": []
+  },
+  "tier": "p0"
+}

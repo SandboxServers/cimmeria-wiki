@@ -6,6 +6,7 @@
 	},
 	"cimwiki-publishguard-refused": "This edit was refused by the publish guard: $1.",
 	"cimwiki-fence-refused": "This account may not edit in this namespace.",
+	"cimwiki-ai-tag-refused": "The AI edit tag is set by the software and cannot be added or removed by hand.",
 	"tag-cimwiki-ai": "AI edit",
 	"tag-cimwiki-ai-description": "Saved by the wiki's AI publishing account through the publisher script."
 }

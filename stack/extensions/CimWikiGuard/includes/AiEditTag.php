@@ -86,10 +86,7 @@ final class AiEditTag {
 		if ( $tag !== self::TAG ) {
 			return true;
 		}
-		$status = \MediaWiki\Status\Status::newFatal(
-			'cimwiki-publishguard-refused',
-			'the AI edit tag is set by the software and cannot be deleted'
-		);
+		$status = \MediaWiki\Status\Status::newFatal( 'cimwiki-ai-tag-refused' );
 		return false;
 	}
 
