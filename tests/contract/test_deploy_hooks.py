@@ -358,6 +358,7 @@ class DeployHooksTest(ContractTest):
             "'string-1e3' => ['{\"a\":\"1e3\"}', '{\"a\":\"1000\"}'],"
             "'zero-vs-false' => ['{\"a\":0}', '{\"a\":false}'],"
             "'int-vs-float' => ['{\"a\":1000}', '{\"a\":1e3}'],"
+            "'large-int-vs-float' => ['{\"a\":1000000000000000000}', '{\"a\":1e18}'],"
             "'key-order' => ['{\"b\":1,\"a\":2}', '{\"a\":2,\"b\":1}'],"
             "'crlf-trailing' => ['{\"a\":1}'.chr(13).chr(10).chr(10), '{\"a\":1}'],"
             "'empty-object-vs-array' => ['{\"a\":{}}', '{\"a\":[]}'],"
@@ -373,13 +374,14 @@ class DeployHooksTest(ContractTest):
         except ValueError:
             actual = done.stdout.strip()
         self._check("strict compare: 1e3 and 1000 differ as strings, 0 and false differ, an integral float and "
-                    "its int are equal (WB-19a rule), {} and [] differ, key order and CRLF/trailing whitespace "
-                    "are tolerated", {
+                    "its int are equal (WB-19a rule), including 1e18 and 1000000000000000000 (the cast is what makes "
+                    "them equal, json_encode writes 1e18 in exponent form), {} and [] differ, key order and "
+                    "CRLF/trailing whitespace are tolerated", {
                         "string-1e3": "differ", "zero-vs-false": "differ", "int-vs-float": "same",
-                        "key-order": "same", "crlf-trailing": "same", "empty-object-vs-array": "differ"}, actual)
+                        "large-int-vs-float": "same", "key-order": "same", "crlf-trailing": "same",
+                        "empty-object-vs-array": "differ"}, actual)
 
     def test_numeric_forms_install_twice_adds_one_revision_each(self) -> None:
-        # WB-19a step 5. The synthetic numeric-forms fixture is copied into this web container as its data export;
         # WB-19a step 5. The synthetic numeric-forms fixture is copied into this web container as its data export;
         # The copy lives in the container layer and would make the later tests' post-update refuse (the image
         # label no longer matches the data file), so cleanup recreates web from the v2 image, which drops it.

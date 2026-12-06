@@ -264,6 +264,9 @@ class InstallReleaseTest(unittest.TestCase):
         self.assertIn("$value >= (float)PHP_INT_MIN && $value < (float)PHP_INT_MAX", self.text)
         self.assertNotIn("9.2e18", self.text)
         self.assertIn("return (int)$value;", self.text)
+        # The cast must sit in the integral-float branch, not somewhere else in normal(): without it, 1e18 and
+        # 1000000000000000000 differ (the contract test large-int-vs-float pins this in the image).
+        self.assertRegex(self.text, r"PHP_INT_MAX \) \{\s*return \(int\)\$value;")
 
 
 class NumericFormsFixtureTest(unittest.TestCase):
@@ -284,7 +287,7 @@ class NumericFormsFixtureTest(unittest.TestCase):
 
     def test_fixture_covers_each_listed_form(self) -> None:
         texts = set(self.data["records"].values())
-        for form in ('{"v":1.0}', '{"v":1}', '{"v":-0.0}', '{"v":1e3}', '{"v":0.1}',
+        for form in ('{"v":1.0}', '{"v":1}', '{"v":-0.0}', '{"v":1e3}', '{"v":1e18}', '{"v":0.1}',
                      '{"v":9007199254740993}', "{}", "[]"):
             self.assertIn(form, texts)
 

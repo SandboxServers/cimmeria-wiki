@@ -6,6 +6,7 @@
     "Record:Synthetic numeric form 1": "{\"v\":1}",
     "Record:Synthetic numeric form -0.0": "{\"v\":-0.0}",
     "Record:Synthetic numeric form 1e3": "{\"v\":1e3}",
+    "Record:Synthetic numeric form 1e18": "{\"v\":1e18}",
     "Record:Synthetic numeric form 0.1": "{\"v\":0.1}",
     "Record:Synthetic numeric form large integer": "{\"v\":9007199254740993}",
     "Record:Synthetic numeric form empty object": "{}",
