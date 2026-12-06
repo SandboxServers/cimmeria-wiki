@@ -1,0 +1,2 @@
+<?php
+$wgLogAutopatrol = true;
