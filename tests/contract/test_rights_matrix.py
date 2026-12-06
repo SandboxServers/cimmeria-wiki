@@ -36,7 +36,9 @@ SUMMARY = "WB-12 rights matrix"
 
 def _text(ns: int, tag: str) -> str:
     """Page text valid for the namespace content model (JSON in 3024, Lua in 828)."""
-    if ns in (3024, 9592):  # Bucket (9592) defaults to the json content model
+    if ns == 9592:  # Bucket schema: each top-level key is a field with type, index and repeated
+        return '{"wb12_' + tag[:24] + '": {"type": "TEXT", "index": false, "repeated": false}}'
+    if ns == 3024:  # Review (3024) uses the json content model
         return '{"wb12": "' + tag + '"}'
     if ns == 828:
         return 'return {"' + tag + '"}'
