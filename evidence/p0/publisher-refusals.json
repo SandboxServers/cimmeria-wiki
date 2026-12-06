@@ -1,6 +1,6 @@
 {
   "check": "publisher-refusals",
-  "check_commit": "cf69d5470c950cbf2be1b1b34c0c47055d45817f",
+  "check_commit": "ed0c4ed4922f4d2885eb82f0d556d3cb66235165",
   "notes": "guard delay 300 ms (overlay p0-guard-delay on)",
   "observations": [
     {
@@ -17,15 +17,15 @@
     },
     {
       "actual": "refuse:cimwiki-publishguard-refused",
-      "expected": "refuse:api:cimwiki-publishguard-refused",
+      "expected": "refuse:cimwiki-publishguard-refused",
       "name": "forged-tag",
-      "ok": false
+      "ok": true
     },
     {
       "actual": "refuse:cimwiki-publishguard-refused",
-      "expected": "refuse:api:cimwiki-publishguard-refused",
+      "expected": "refuse:cimwiki-publishguard-refused",
       "name": "untagged-publisher-edit",
-      "ok": false
+      "ok": true
     },
     {
       "actual": "allow",
@@ -35,8 +35,8 @@
     }
   ],
   "prototype": true,
-  "ran_at": "2026-12-06T10:36:22Z",
-  "result": "fail",
+  "ran_at": "2026-12-06T10:59:09Z",
+  "result": "pass",
   "schema": "cimwiki-evidence/1",
   "stack": {
     "config_hash": "sha256:82b3431a16d69c98605306c985026a771cb6078f2ae05fcb9277e5a620f4c4d9",

@@ -1,7 +1,7 @@
 {
   "check": "publisher-race-nonoverlapping",
-  "check_commit": "cf69d5470c950cbf2be1b1b34c0c47055d45817f",
-  "notes": "guard delay 300 ms (overlay p0-guard-delay on); refusal refuse:api:cimwiki-publishguard-refused; guard answer other; sent 0a9843f010a2ba36ed282ddb0ed4aefb4166062b9ec918690c1dcca8feea0f58; merged 6ff0dd011c76e45b183e0ce4b66e77a80c1f3a040bb84f5efda47f8dc0e1e237",
+  "check_commit": "ed0c4ed4922f4d2885eb82f0d556d3cb66235165",
+  "notes": "guard delay 300 ms (overlay p0-guard-delay on); publish refusal refuse:api:cimwiki-publishguard-refused; guard answer on the control title pre-merge (ai-agent save without baserevid, outcome refuse:cimwiki-publishguard-refused, stored text other); trusted control guard lines 0; sent 0a9843f010a2ba36ed282ddb0ed4aefb4166062b9ec918690c1dcca8feea0f58; trusted merged 6ff0dd011c76e45b183e0ce4b66e77a80c1f3a040bb84f5efda47f8dc0e1e237",
   "observations": [
     {
       "actual": "refuse",
@@ -28,14 +28,14 @@
       "ok": true
     },
     {
-      "actual": "other",
-      "expected": "post-merge|pre-merge",
+      "actual": "pre-merge",
+      "expected": "pre-merge or post-merge",
       "name": "guard-answer",
       "ok": true
     }
   ],
   "prototype": true,
-  "ran_at": "2026-12-06T10:36:21Z",
+  "ran_at": "2026-12-06T10:59:08Z",
   "result": "pass",
   "schema": "cimwiki-evidence/1",
   "stack": {
