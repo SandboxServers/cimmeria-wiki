@@ -301,6 +301,7 @@ class NumericFormsFixtureTest(unittest.TestCase):
             self.assertIsInstance(text, str, title)
             json.loads(text)
 
+
 class DockerfileReleaseTest(unittest.TestCase):
     def setUp(self) -> None:
         self.text = _read(DOCKERFILE)
