@@ -25,6 +25,8 @@ Order and preconditions. unittest runs the drills alphabetically (D2, D3, D4), a
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from tests.contract.base import ROOT, ContractTest
 from tests.contract import deploy_drill_support as sup
 from wikilib.stack import db_query
@@ -40,13 +42,26 @@ class DeployDrillsBTest(ContractTest):
 
     def setUp(self) -> None:
         self.obs: list[dict] = []
+        self.complete = False  # set True as the last step of a drill body; False means it stopped early
 
     def _check(self, name: str, expected: object, actual: object) -> bool:
         return sup.observe(self.obs, name, expected, actual)
 
     def _record(self, name: str, noticed: bool | None, notes: str) -> None:
+        # An early stop is a failed observation, so the record can never say pass for a drill that did not finish.
+        if not self.complete:
+            sup.observe(self.obs, "the drill ran to its last step", True, False)
         text = notes if self.obs else notes + " No observations were recorded; the drill stopped early."
+        if not self.complete:
+            text += " The drill stopped early; see the last observation."
         sup.record_evidence(name, sup.status_for(self.obs), self.obs, human_noticed=noticed, notes=text.strip())
+
+    def _pre_v2_target(self) -> Path | None:
+        """The newest complete pre-v2 checkpoint, or None when there is none (checked as an observation, not raised)."""
+        try:
+            return sup.restore_target()
+        except RuntimeError:
+            return None
 
     def _probe_count(self) -> int:
         return len(db_query(ROOT, "SHOW TABLES LIKE 'cimwiki_probe'"))
@@ -90,6 +105,7 @@ class DeployDrillsBTest(ContractTest):
                         any("step=runJobs" in line for line in lines))
             noticed = sup.visible_to_human(flag, lines)
             notes += " " + self._non_75_arm()
+            self.complete = True
         finally:
             self._record("deploy-failed-pre-update", noticed, notes)
             sup.hook_mode(self.project, "755")
@@ -140,6 +156,7 @@ class DeployDrillsBTest(ContractTest):
             self._check("a user edit is refused while held", "refused", self._user_edit_outcome())
             self._check("reads are served (siteinfo answers)", True, sup.web_health())
             noticed = sup.visible_to_human(flag, lines)
+            self.complete = True
         finally:
             self._record("deploy-failed-post-update", noticed, notes)
             self._restore_clean_v2()
@@ -162,8 +179,10 @@ class DeployDrillsBTest(ContractTest):
         try:
             sup.ensure_web("v2", self.project)
             self._check("cimwiki_probe is present on the D1 state", 1, self._probe_count())
-            target = sup.restore_target()
-            notes += f" Restore target {target.name} (no cimwiki_probe table)."
+            target = self._pre_v2_target()
+            self._check("a complete pre-v2 checkpoint exists to restore", True, target is not None)
+            notes += (f" Restore target {target.name} (no cimwiki_probe table)." if target
+                      else " No complete pre-v2 checkpoint was found, so the restore steps did not run.")
             log_before = sup.deploy_log()
             promoted = sup.promote("v1")
             self._check("promote v1 exits 0", 0, promoted.returncode)
@@ -179,10 +198,12 @@ class DeployDrillsBTest(ContractTest):
             self._check("deploy.log has no FAILED line for the rollback", 0,
                         sum(" FAILED " in line for line in lines))
             noticed = sup.visible_to_human(flag, lines)
-            restored = sup.restore(target)
-            self._check("stack.ps1 restore of the pre-v2 checkpoint exits 0", 0, restored.returncode)
-            self._check("health after restore: siteinfo answers", True, sup.web_health())
-            self._check("health after restore: probe table absent (pre-v2 schema)", 0, self._probe_count())
+            if target is not None:
+                restored = sup.restore(target)
+                self._check("stack.ps1 restore of the pre-v2 checkpoint exits 0", 0, restored.returncode)
+                self._check("health after restore: siteinfo answers", True, sup.web_health())
+                self._check("health after restore: probe table absent (pre-v2 schema)", 0, self._probe_count())
+            self.complete = True
         finally:
             self._record("deploy-rollback", noticed, notes)
 
