@@ -4,6 +4,6 @@
 			"CimWiki P0 test stack"
 		]
 	},
-	"cimwiki-publishguard-refused": "This edit was refused by the publish guard.",
+	"cimwiki-publishguard-refused": "This edit was refused by the publish guard: $1.",
 	"cimwiki-fence-refused": "This account may not edit in this namespace."
 }

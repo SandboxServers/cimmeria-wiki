@@ -302,16 +302,24 @@ class RevisionTests(unittest.TestCase):
         self.assertNotIn("rvdir", sent)
         self.assertNotIn("rvstartid", sent)
 
-    def test_revisions_newer_than_asks_for_oldest_first_above_the_id(self):
+    def test_revisions_newer_than_sends_no_rvstartid_and_filters_client_side(self):
+        def rev(revid):
+            return {"revid": revid, "slots": {"main": {"contentmodel": "wikitext", "content": f"r{revid}"}}}
+
+        # MediaWiki answers newest first; 12 and 11 are above 10, so only they are kept.
+        newest_first = [rev(12), rev(11), rev(10), rev(9)]
+
         def handler(method, params, cookie):
-            return {"query": {"pages": [{"title": "Agent:Note", "revisions": []}]}}, []
+            return {"query": {"pages": [{"title": "Agent:Note", "revisions": newest_first}]}}, []
 
         with FakeWiki(handler) as wiki:
-            MwApi(wiki.url).revisions("Agent:Note", newer_than=10)
+            items = MwApi(wiki.url).revisions("Agent:Note", newer_than=10)
             sent = wiki.seen[-1]["params"]
-        self.assertEqual(sent["rvdir"], "newer")
-        self.assertEqual(sent["rvstartid"], "11")
+        self.assertNotIn("rvstartid", sent)
+        self.assertNotIn("rvdir", sent)
         self.assertEqual(sent["rvlimit"], "50")
+        self.assertEqual([item["revid"] for item in items], [11, 12])
+        self.assertEqual(items[0]["sha256"], sha256_text("r11"))
 
     def test_latest_returns_revid_and_text_or_none_for_missing(self):
         def handler(method, params, cookie):

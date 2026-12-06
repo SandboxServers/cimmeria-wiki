@@ -182,7 +182,10 @@ class MwApi:
         """Return revisions of title with ids, user, timestamp, content and sha256 of the text.
 
         Without newer_than the newest revisions come first. With newer_than, only revisions with
-        a revid above it are returned, oldest first (rvdir=newer).
+        a revid above it are returned, oldest first. The request is always newest-first with
+        rvlimit, and the filter runs client-side: rvstartid=newer_than+1 names a revid that may
+        not exist, and MediaWiki answers that with badid_rvstartid. When more than limit revisions
+        are above newer_than, only the newest limit of them come back.
         """
         params = {
             "action": "query",
@@ -192,16 +195,16 @@ class MwApi:
             "rvslots": "main",
             "rvlimit": str(int(limit)),
         }
-        if newer_than is not None:
-            params["rvdir"] = "newer"
-            params["rvstartid"] = str(int(newer_than) + 1)
         pages = self.get(**params)["query"]["pages"]
         page = pages[0] if pages else {}
         items = []
         for rev in page.get("revisions", []):
             text = rev["slots"]["main"]["content"]
             items.append({**rev, "sha256": sha256_text(text)})
-        return items
+        if newer_than is None:
+            return items
+        kept = [item for item in items if int(item["revid"]) > int(newer_than)]
+        return list(reversed(kept))
 
     # Account, uploads, patrol, logs
 

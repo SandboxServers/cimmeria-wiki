@@ -1,0 +1,47 @@
+{
+  "check": "publisher-retry-after-timeout",
+  "check_commit": "7210393fec7e7bae18fa5765d108d914962cfe5f",
+  "notes": "guard delay 300 ms (overlay p0-guard-delay on)",
+  "observations": [
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "first-call-timeout",
+      "ok": true
+    },
+    {
+      "actual": "already-published",
+      "expected": "already-published",
+      "name": "retry-status",
+      "ok": true
+    },
+    {
+      "actual": "1",
+      "expected": "1",
+      "name": "publisher-revisions-after-base",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T11:32:16Z",
+  "result": "pass",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:82b3431a16d69c98605306c985026a771cb6078f2ae05fcb9277e5a620f4c4d9",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb11:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": [
+      "p0-guard-delay"
+    ]
+  },
+  "tier": "p0"
+}
