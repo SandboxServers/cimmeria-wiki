@@ -23,7 +23,9 @@ C4_GROUPS: dict[str, set[str]] = {
     "feedback-bot": {"feedback-bot"},
 }
 HUMAN_ROLES = ("user", "autoconfirmed", "trusted", "moderator", "sysop")
-BUILTIN_GROUPS = {"*", "user"}
+# "autoconfirmed" is autopromoted (APCOND_INGROUPS) and listed in "groups" for
+# qualifying accounts, so it is not an explicit C4 custom group.
+BUILTIN_GROUPS = {"*", "user", "autoconfirmed"}
 
 
 class RoleTests(ContractTest):
