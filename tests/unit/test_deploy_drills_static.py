@@ -23,9 +23,11 @@ DRILL_FILES = (
     ROOT / "tests" / "contract" / "test_deploy_drills.py",
     ROOT / "tests" / "contract" / "test_deploy_drills_b.py",
     ROOT / "tests" / "contract" / "test_deploy_drills_c.py",
+    ROOT / "tests" / "contract" / "test_deploy_drills_d.py",
 )
 B_MODULE = "tests.contract.test_deploy_drills_b"
 C_MODULE = "tests.contract.test_deploy_drills_c"
+D_MODULE = "tests.contract.test_deploy_drills_d"
 IPV4_RE = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])")
 EXPECTED_NAMES = {
     "deploy-good-update", "deploy-failed-pre-update", "deploy-failed-post-update", "deploy-rollback",
@@ -318,6 +320,69 @@ class DeployDrillsCStaticTest(unittest.TestCase):
         self.assertTrue(set(IPV4_RE.findall(self.text)) <= {"127.0.0.1"})
         support = (ROOT / "tests" / "contract" / "deploy_drill_support.py").read_text(encoding="utf-8")
         self.assertTrue(set(IPV4_RE.findall(support)) <= {"127.0.0.1"})
+
+
+class DeployDrillsDStaticTest(unittest.TestCase):
+    """WB-19b2 piece D (D6): static checks that need no Docker and no stack."""
+
+    def setUp(self) -> None:
+        self.module = importlib.import_module(D_MODULE)
+        self.text = (ROOT / "tests" / "contract" / "test_deploy_drills_d.py").read_text(encoding="utf-8")
+
+    def test_d_module_is_in_the_drill_files(self) -> None:
+        self.assertIn(ROOT / "tests" / "contract" / "test_deploy_drills_d.py", DRILL_FILES)
+
+    def test_d_module_names_the_d6_drill(self) -> None:
+        cls = self.module.DeployDrillsDTest
+        self.assertTrue(callable(getattr(cls, "test_d6_hard_kill_recovery", None)))
+
+    def test_d_module_records_only_the_hard_kill_evidence_name(self) -> None:
+        names = set(re.findall(r'_record\("([a-z-]+)"|record_evidence\("([a-z-]+)"', self.text))
+        flat = {a or b for a, b in names}
+        self.assertEqual(flat, {"deploy-hard-kill"})
+        self.assertIn('sup.record_evidence("deploy-hard-kill"', self.text)
+        self.assertIn("deploy-hard-kill", sup.DRILL_EVIDENCE)
+
+    def test_d_hard_kill_evidence_record_has_the_required_shape(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = sup.record_evidence("deploy-hard-kill", "pass", _obs(True), human_noticed=None,
+                                       root=root, stack=FAKE_STACK,
+                                       notes="D6 hard-kill recovery: (a) and (b).")
+            self.assertEqual(path, root / "evidence" / "p0" / "deploy-hard-kill.json")
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual((doc["check"], doc["tier"], doc["result"]), ("deploy-hard-kill", "p0", "pass"))
+            self.assertIs(doc["prototype"], True)
+            self.assertIn("prototype; does not satisfy gate 6", doc["notes"])
+            self.assertIn("human_noticed=unknown", doc["notes"])
+            self.assertFalse((root / "evidence" / "gates").exists())
+
+    def test_d_module_drives_the_documented_hold_and_recovery_commands(self) -> None:
+        for phrase in ("db_pause", "docker_kill", "web_up", "_ensure_web_running", "addCleanup",
+                       "entrypoint restart line", "restart_line_logged", "deploy-run"):
+            self.assertIn(phrase, self.text, phrase)
+
+    def test_d_support_helpers_exist(self) -> None:
+        for name in ("wait_for", "one_pass_start", "pass_finish", "stop_pass", "container_state", "image_of",
+                     "web_container_id", "running_web_image", "lock_held", "web_tmp_names", "db_pause",
+                     "db_unpause", "docker_kill", "web_up", "hold_reached", "flag_run_id", "deploy_run_id",
+                     "restart_line_logged", "partial_checkpoints"):
+            self.assertTrue(callable(getattr(sup, name, None)), name)
+
+    def test_d_file_has_no_gates_folder_and_no_ip_literal(self) -> None:
+        self.assertNotIn("evidence/gates", self.text)
+        self.assertTrue(set(IPV4_RE.findall(self.text)) <= {"127.0.0.1"})
+
+    def test_restart_line_matches_only_the_flag_and_run_id(self) -> None:
+        original = sup.deploy_log
+        try:
+            sup.deploy_log = lambda: "old\n2026-12-06T00:00:00Z entrypoint restart during hold flag=deploy " \
+                                     "run=ab12 deploy-run=ab12\n"
+            self.assertTrue(sup.restart_line_logged("old\n", "ab12"))
+            self.assertFalse(sup.restart_line_logged("old\n", "cd34"))
+            self.assertFalse(sup.restart_line_logged("old\n", None))
+        finally:
+            sup.deploy_log = original
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 from tests.contract.base import ROOT
@@ -39,6 +40,7 @@ from tests.contract.test_watchtower_local import (
     _read_text,
     _run,
     _service_id,
+    _stack_flags,
 )
 from wikilib.evidence import write_evidence
 from wikilib.stack import db_query, load_stack, stack_meta
@@ -401,3 +403,143 @@ def registry_failure_words(output: str) -> list[str]:
     """The REGISTRY_FAILURE_WORDS found in a Watchtower pass output, in list order (empty when none)."""
     lowered = output.lower()
     return [word for word in REGISTRY_FAILURE_WORDS if word in lowered]
+
+
+# Helpers for D6 (WB-19b2 piece D). Each is used by tests/contract/test_deploy_drills_d.py. The holds are made
+# with docker pause of the db container; a hard kill is docker kill of a web container; recovery is
+# docker compose up -d web. The registry is only stopped by D7, never removed here.
+
+HOLD_WAIT = 900
+DB_SERVICE = "db"
+WEB_SERVICE = "web"
+RUN_ID_RE = re.compile(r"run=([0-9a-f]+)")
+
+
+def wait_for(check: Callable[[], bool], timeout: float, interval: float = 3) -> bool:
+    """Poll check until it is true (True) or timeout seconds pass (False)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        if check():
+            return True
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(interval)
+
+
+def one_pass_start(project: str) -> subprocess.Popen:
+    """Start one Watchtower pass (WATCHTOWER_RUN_ONCE=1) without waiting, so a drill can act during it."""
+    cmd = ["docker", "compose", *_stack_flags(project), "run", "--rm", "-e", "WATCHTOWER_RUN_ONCE=1", "watchtower"]
+    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True)
+
+
+def pass_finish(proc: subprocess.Popen, timeout: float = PASS_TIMEOUT) -> tuple[int | None, str]:
+    """Wait for a pass from one_pass_start and return (exit code, output). The pass is killed after timeout."""
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        out, _ = proc.communicate()
+    return proc.returncode, out or ""
+
+
+def stop_pass(proc: subprocess.Popen) -> None:
+    """Cleanup: kill the local pass process if it still runs (a failed case may leave one behind)."""
+    if proc.poll() is None:
+        proc.kill()
+        proc.communicate()
+
+
+def container_state(container_id: str) -> str:
+    """The docker State.Status of a container (running, exited, paused, ...), or missing."""
+    done = _run(["docker", "container", "inspect", "-f", "{{.State.Status}}", container_id], timeout=120)
+    return done.stdout.strip() if done.returncode == 0 else "missing"
+
+
+def image_of(container_id: str) -> str:
+    """The image id a container was created from; works while the container is stopped."""
+    return _container_image(container_id)
+
+
+def web_container_id(project: str) -> str | None:
+    """The id of the web container compose lists, or None when there is none."""
+    done = _compose(project, "ps", "-q", WEB_SERVICE, timeout=120)
+    ids = done.stdout.split() if done.returncode == 0 else []
+    return ids[0] if ids else None
+
+
+def running_web_image(project: str) -> str | None:
+    """The image id of the web container when it is running, else None."""
+    cid = web_container_id(project)
+    if cid is None or container_state(cid) != "running":
+        return None
+    return image_of(cid)
+
+
+def lock_held(project: str) -> bool:
+    """True while a post-update run holds the lock in a running web container (flock -n fails)."""
+    cid = web_container_id(project)
+    if cid is None or container_state(cid) != "running":
+        return False
+    return _compose(project, "exec", "-T", WEB_SERVICE, "flock", "-n", POST_UPDATE_LOCK, "true",
+                    timeout=60).returncode != 0
+
+
+def web_tmp_names(project: str) -> list[str]:
+    """The cimwiki-* names in the web container's /tmp (a killed hook can leave one); [] when web is not running."""
+    cid = web_container_id(project)
+    if cid is None or container_state(cid) != "running":
+        return []
+    done = _compose(project, "exec", "-T", WEB_SERVICE, "sh", "-c", "ls -1 /tmp", timeout=60)
+    return sorted(name for name in done.stdout.split() if name.startswith("cimwiki-"))
+
+
+def db_pause(project: str) -> str:
+    """D6 hold: docker pause the db container. Its processes freeze, so a step that needs the database blocks.
+    Returns the container id; undo with db_unpause."""
+    cid = _service_id(project, DB_SERVICE)
+    _must(_run(["docker", "pause", cid], timeout=120), "docker pause db")
+    return cid
+
+
+def db_unpause(container_id: str) -> None:
+    """Undo db_pause. Safe to call when the container is not paused (cleanup calls it twice)."""
+    if container_state(container_id) == "paused":
+        _must(_run(["docker", "unpause", container_id], timeout=120), "docker unpause db")
+
+
+def docker_kill(container_id: str) -> None:
+    """D6 fault: docker kill a web container. It is not removed, so compose up -d web can start it again."""
+    _must(_run(["docker", "kill", container_id], timeout=120), "docker kill web")
+
+
+def web_up(project: str) -> subprocess.CompletedProcess:
+    """D6 recovery: docker compose up -d web, as an operator runs it after a hard kill."""
+    return _compose(project, "up", "-d", WEB_SERVICE, timeout=SETUP_TIMEOUT)
+
+
+def hold_reached() -> bool:
+    """True when deploy-mode is a deploy flag and deploy-run holds the same run id (pre-update is held)."""
+    fid = flag_run_id(read_flag("deploy-mode"))
+    return fid is not None and fid == deploy_run_id()
+
+
+def flag_run_id(text: str | None) -> str | None:
+    """The run id of a 'deploy <TS> run=<id>' flag text, or None for a missing or human flag."""
+    if not text or not text.startswith("deploy "):
+        return None
+    found = RUN_ID_RE.search(text)
+    return found.group(1) if found else None
+
+
+def deploy_run_id() -> str | None:
+    """The id in the deploy-run flag (written by pre-update on every run), or None when missing."""
+    return (read_flag("deploy-run") or "").strip() or None
+
+
+def restart_line_logged(before: str, run_id: str | None) -> bool:
+    """True when deploy.log gained the entrypoint restart line for run_id (flag and deploy-run both carry it)."""
+    if not run_id:
+        return False
+    want = f"entrypoint restart during hold flag=deploy run={run_id} deploy-run={run_id}"
+    return any(want in line for line in new_log_lines(before))
