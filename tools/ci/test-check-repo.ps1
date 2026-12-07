@@ -176,6 +176,13 @@ Invoke-TextCase 'python empty secret is not flagged' 'stack/app/settings.py' "SE
 Invoke-TextCase 'python unquoted call on a key name is not flagged' 'wikilib/signing.py' "key = ed25519.Ed25519PrivateKey.generate()`n" 0
 Invoke-TextCase 'python environment variable name as a value is not flagged' 'wikilib/stack.py' "DB_ROOT_KEY = 'CIMWIKI_DB_ROOT_PASSWORD'`n" 0
 Invoke-TextCase 'python prose message on a secret-named key is not flagged' 'tests/unit/t.py' ('SECRET_MSG = "uptime.yml: references secrets.UPTIME_ALERT_WEBHOOK, which"' + "`n") 0
+# LR-03b fix B2: bracket chains after the key, and the .= append.
+Invoke-TextCase 'PHP nested subscript secret assigned a hex literal' $php ('$wg[''secret''][''value''] = ''' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'PHP spaced subscript chain secret assigned a hex literal' $php ('$wgFoo[''secret''] [''x''] = ''' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'PHP secret appended with .= a hex literal' $php ('$wgSecretKey .= ''' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'PHP spaced subscript chain read with getenv is not flagged' $php ('$wgFoo[''secret''] [''x''] = getenv(''CIM_X'');' + "`n") 0
+Invoke-TextCase 'PHP secret appended with .= from getenv is not flagged' $php ('$wgSecretKey .= getenv(''CIM_X'');' + "`n") 0
+Invoke-TextCase 'PHP secret compared with == is not flagged' $php ('if ($wgSecretKey == ''' + $secretHex + ''') { }' + "`n") 0
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }

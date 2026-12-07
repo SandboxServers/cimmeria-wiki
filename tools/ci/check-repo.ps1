@@ -219,7 +219,8 @@ $nested2 = '\((?:[^()''"\r\n]|' + $quoted + ')*\)'
 $nested1 = '\((?:[^()''"\r\n]|' + $quoted + '|' + $nested2 + ')*\)'
 $rhsPattern = [regex]('\G(?:[^;,()''"\r\n]|' + $quoted + '|' + $nested1 + ')*')
 # Operators: => and = (not == or != or <=). A define() call takes the value after its comma.
-$phpStart = [regex]('(?i)(?:define\(\s*[''"]\w*' + $secretKeyword + '\w*[''"]\s*,\s*|\w*' + $secretKeyword + '\w*[''"]?\s*[\])]?\s*(?:=>|(?<![!<>=])=(?!=))\s*)')
+# Bracket chains after the key ($wg['secret']['value'] =, $x['secret'] ['y'] =) and the .= append.
+$phpStart = [regex]('(?i)(?:define\(\s*[''"]\w*' + $secretKeyword + '\w*[''"]\s*,\s*|\w*' + $secretKeyword + '\w*[''"]?\s*[\])]?\s*(?:\[\s*[''"]?[\w.-]*[''"]?\s*\]\s*)*(?<![!<>=])(?:=>|\.?=(?!=))\s*)')
 $heredoc = [regex]'\G<<<[ \t]*[''"]?(\w+)[''"]?\r?\n([\s\S]*?)\r?\n[ \t]*\1\b'
 $lineAssign = [regex]('(?im)^[ \t]*(?:-[ \t]+)?(?:export[ \t]+|ENV[ \t]+|ARG[ \t]+)?["'']?([\w.-]*' + $secretKeyword + '[\w.-]*)["'']?[ \t]*[:=][ \t]*([^\r\n]*)\r?$')
 $lineSpace = [regex]('(?im)^[ \t]*(?:ENV|ARG)[ \t]+([\w.-]*' + $secretKeyword + '[\w.-]*)[ \t]+([^\r\n]+)\r?$')
