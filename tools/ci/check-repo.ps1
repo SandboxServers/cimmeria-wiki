@@ -224,14 +224,22 @@ $heredoc = [regex]'\G<<<[ \t]*[''"]?(\w+)[''"]?\r?\n([\s\S]*?)\r?\n[ \t]*\1\b'
 $lineAssign = [regex]('(?im)^[ \t]*(?:-[ \t]+)?(?:export[ \t]+|ENV[ \t]+|ARG[ \t]+)?["'']?([\w.-]*' + $secretKeyword + '[\w.-]*)["'']?[ \t]*[:=][ \t]*([^\r\n]*)\r?$')
 $lineSpace = [regex]('(?im)^[ \t]*(?:ENV|ARG)[ \t]+([\w.-]*' + $secretKeyword + '[\w.-]*)[ \t]+([^\r\n]+)\r?$')
 $jsonPair = [regex]('(?i)"([\w.-]*' + $secretKeyword + '[\w.-]*)"\s*:\s*(' + $quoted + ')')
-$secretScope = '(?i)^(?:.*\.(?:php|sh|ya?ml|json)|dockerfile.*|\.env.*|.*\.env(?:\..*)?)$'
+# Scope: every tracked text file (the binary image types are skipped), so a literal in .py, .conf,
+# .ini, .toml, .lua, .js, .txt, .md, .php.* or *.example is checked as well as the formats named above.
+$secretScope = '(?i)^(?!.*\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|tar|woff2?)$).+$'
 function Test-LiteralSecret([string]$Value) {
     $v = [regex]::Replace($Value.Trim(), '(?i)^(?:bearer|basic|token)[ \t]+', '')
     if ($v.Length -lt 12 -or $v -match $placeholder) { return $false }
+    # An environment variable name (UPPER_CASE with underscores) is a reference by name, not a value.
+    if ($v -cmatch '^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$') { return $false }
+    # A value with spaces is prose, not a token; the token run is checked on the single-word values.
+    if ($v -match '\s') { return $false }
     return [regex]::IsMatch($v, '[A-Za-z0-9+/=_\-]{12,}')
 }
 function Get-LineValue([string]$Raw) {
     $v = ($Raw.Trim() -replace ',$', '').Trim()
+    # An environment read in any language is not a literal.
+    if ($v -match '(?i)getenv|environ|process\.env|\$_(?:ENV|SERVER)') { return '' }
     if ($v.Length -ge 2 -and $v[0] -eq $v[-1] -and ($v[0] -eq '"' -or $v[0] -eq "'")) {
         $v = $v.Substring(1, $v.Length - 2)
     } else {
@@ -258,9 +266,13 @@ function Test-PhpLiterals([string]$Text) {
     }
     return $false
 }
-function Test-LineLiterals([string]$Text) {
+# In code files (Python, JavaScript, Lua and the like) only a quoted value is a literal; an unquoted
+# right-hand side is an expression such as a call or an attribute read.
+function Test-LineLiterals([string]$Text, [bool]$QuotedOnly) {
     foreach ($m in @($lineAssign.Matches($Text)) + @($lineSpace.Matches($Text)) + @($jsonPair.Matches($Text))) {
-        if (Test-LiteralSecret (Get-LineValue $m.Groups[2].Value)) { return $true }
+        $raw = $m.Groups[2].Value.Trim()
+        if ($QuotedOnly -and $raw -notmatch '^[\x22\x27]') { continue }
+        if (Test-LiteralSecret (Get-LineValue $raw)) { return $true }
     }
     return $false
 }
@@ -277,8 +289,9 @@ foreach ($file in $files) {
     }
     if ($text -match $email) { $problems.Add("email: $file contains an e-mail address") }
     $leaf = [IO.Path]::GetFileName($file)
-    $isPhp = $leaf -match '(?i)\.php$'
-    $literal = $leaf -match $secretScope -and ((($isPhp) -and (Test-PhpLiterals $text)) -or ((-not $isPhp) -and (Test-LineLiterals $text)))
+    $isPhp = $leaf -match '(?i)\.php(?:\..+)?$'
+    $isCode = $leaf -match '(?i)\.(?:py|js|ts|lua|rb|go|java|cs|kt|rs|swift|ps1|psm1)$'
+    $literal = $leaf -match $secretScope -and ((($isPhp) -and (Test-PhpLiterals $text)) -or ((-not $isPhp) -and (Test-LineLiterals $text $isCode)))
     if ($literal) {
         $problems.Add("secret: $file assigns a literal value to a secret-named setting")
     }

@@ -163,6 +163,19 @@ Invoke-TextCase 'YAML angle-bracket placeholder is not flagged' 'deploy/values.y
 Invoke-TextCase 'JSON changeme placeholder is not flagged' 'deploy/upgrade.json' '{ "upgradeKey": "changeme-changeme-1" }' 0
 Invoke-TextCase 'shell password from a root-password variable is not flagged' 'deploy/run.sh' 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -u root wiki' 0
 Invoke-TextCase 'env file with an empty secret is not flagged' 'deploy/app.env' 'CIMWIKI_SECRET_KEY=' 0
+# LR-03b fix B1: the scope is every text file, and .php.* files are read as PHP.
+Invoke-TextCase 'python settings literal is flagged' 'stack/app/settings.py' ("SECRET_KEY = '" + $secretHex + "'`n") 1
+Invoke-TextCase 'conf file literal is flagged' 'stack/app/app.conf' ('secret=' + $secretHex + "`n") 1
+Invoke-TextCase 'toml literal is flagged' 'deploy/app.toml' ('signing_key = "' + $secretHex + '"' + "`n") 1
+Invoke-TextCase 'lua literal is flagged' 'stack/app/init.lua' ('secret = "' + $secretHex + '"' + "`n") 1
+Invoke-TextCase 'text file literal is flagged' 'docs/notes.txt' ('signing_key=' + $secretHex + "`n") 1
+Invoke-TextCase 'example file literal is flagged' 'deploy/app.example' ('upgrade_key=' + $secretHex + "`n") 1
+Invoke-TextCase 'PHP backup file literal is flagged' 'stack/mediawiki/LocalSettings.php.bak' ('$wgSecretKey = ''' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'python os.environ read is not flagged' 'stack/app/settings.py' "SECRET_KEY = os.environ.get('CIMWIKI_SECRET_KEY')`n" 0
+Invoke-TextCase 'python empty secret is not flagged' 'stack/app/settings.py' "SECRET_KEY = ''`n" 0
+Invoke-TextCase 'python unquoted call on a key name is not flagged' 'wikilib/signing.py' "key = ed25519.Ed25519PrivateKey.generate()`n" 0
+Invoke-TextCase 'python environment variable name as a value is not flagged' 'wikilib/stack.py' "DB_ROOT_KEY = 'CIMWIKI_DB_ROOT_PASSWORD'`n" 0
+Invoke-TextCase 'python prose message on a secret-named key is not flagged' 'tests/unit/t.py' ('SECRET_MSG = "uptime.yml: references secrets.UPTIME_ALERT_WEBHOOK, which"' + "`n") 0
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }
