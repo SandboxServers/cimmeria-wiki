@@ -33,6 +33,11 @@ services:
       timeout: 5s
       retries: 60
       start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     labels:
       com.centurylinklabs.watchtower.enable: "false"
 
@@ -58,6 +63,19 @@ services:
     networks:
       - wiki
       - public
+    # Health: a local request to api.php siteinfo, sent with php, which the web image always has.
+    # Any 200 from Apache passes. The request goes to localhost, so no address literal is needed.
+    healthcheck:
+      test: ["CMD", "php", "-r", "$$f=@fsockopen('localhost',80,$$e,$$s,3); if(!$$f){exit(1);} fwrite($$f,'GET /api.php?action=query&meta=siteinfo&format=json HTTP/1.0'.chr(13).chr(10).'Host: localhost'.chr(13).chr(10).chr(13).chr(10)); exit(preg_match('#^HTTP/1[.][01] 200#',stream_get_contents($$f))?0:1);"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     # Published port: loopback, read by the host proxy for every path. Container port 80 is Apache in the web image.
     ports:
       - "127.0.0.1:${CIMWIKI_HTTP_PORT:?set CIMWIKI_HTTP_PORT to the loopback port the public proxy forwards to}:80"
@@ -74,6 +92,21 @@ services:
     # files joins public only, where its port is published. It must not reach db, so it is not on wiki.
     networks:
       - public
+    # Health: nginx answers on /, which returns 404 by design. Any HTTP response counts as up.
+    # nginx listens on IPv4 only, so the probe uses the container's own address from hostname -i,
+    # because busybox wget resolves localhost to the IPv6 loopback first and does not fall back.
+    # It assumes an IPv4 default compose network: the first address from hostname -i is the container's own.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -S -O /dev/null $$(hostname -i | cut -d ' ' -f1)/ 2>&1 | grep -q HTTP"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     ports:
       - "127.0.0.1:${CIMWIKI_FILES_PORT:?set CIMWIKI_FILES_PORT to the loopback port the public proxy forwards /images/ to}:80"
     labels:
@@ -97,6 +130,11 @@ services:
       WATCHTOWER_NOTIFICATIONS_LEVEL: ${WATCHTOWER_NOTIFICATIONS_LEVEL:-info}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     labels:
       com.centurylinklabs.watchtower.enable: "false"
 

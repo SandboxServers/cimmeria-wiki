@@ -1,0 +1,15 @@
+# Rotates the wiki's host logs. Install as /etc/logrotate.d/cimwiki (deploy/colo/README.md, operator step 7).
+# The path must be absolute: change /opt/cimwiki to the folder that holds compose.yaml on the host.
+# state/logs holds the web container's *.log files and deploy.log (one line per failed deploy step).
+# copytruncate is used because the containers keep these files open. weekly and maxsize are both
+# set, so a file rotates when a week has passed or when it grows past 10M, whichever comes first.
+/opt/cimwiki/state/logs/*.log {
+    weekly
+    maxsize 10M
+    rotate 8
+    compress
+    copytruncate
+    su root root
+    missingok
+    notifempty
+}
