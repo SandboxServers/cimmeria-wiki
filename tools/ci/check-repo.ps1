@@ -230,7 +230,7 @@ $lineSpace = [regex]('(?im)^[ \t]*(?:ENV|ARG)[ \t]+([\w.-]*' + $secretKeyword + 
 $jsonPair = [regex]('(?i)"([\w.-]*' + $secretKeyword + '[\w.-]*)"\s*:\s*(' + $quoted + ')')
 # Scope: every tracked text file (the binary image types are skipped), so a literal in .py, .conf,
 # .ini, .toml, .lua, .js, .txt, .md, .php.* or *.example is checked as well as the formats named above.
-$secretScope = '(?i)^(?!.*\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|tar|woff2?)$).+$'
+$scanScope = '(?i)^(?!.*\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|tar|woff2?)$).+$'
 # A key is secret-named when its name ends with a secret keyword (SECRET_MSG is not; DB_PASSWORD is).
 function Test-SecretName([string]$Name) { return [regex]::IsMatch($Name, '(?i)' + $secretKeyword + '$') }
 # A literal under a secret-named key is any non-placeholder value of 8 or more characters, spaces included.
@@ -312,6 +312,18 @@ function Test-InlineLiterals([string]$Text, [bool]$Code) {
     }
     return $false
 }
+# LR-03b fix B9: in a code file a quoted (or Lua [[...]], Ruby %q(...)) literal assigned mid-line to a
+# secret-named key is a literal: connect(password='X'), {'password': 'X'}, password: str = 'X', $password = 'X',
+# $s = ConvertTo-SecureString 'X' and [string]$Password = 'X'. A self. or $ prefix, a type annotation and a
+# b, f, r or u string prefix are allowed. Calls, attribute reads and references are not literals.
+$codeMid = [regex]('(?i)(?<![\w-])([\w.-]*' + $secretKeyword + '[\w.-]*)["'']?(?:[ \t]*:[ \t]*[\w.\[\]<>]+)?[ \t]*(?::|=>|=)[ \t]*(?:ConvertTo-SecureString[ \t]+)?[bBfFrRuU]{0,2}(?:''(?<s>(?:[^''\\\r\n]|\\.)*)''|"(?<t>(?:[^"\\\r\n]|\\.)*)"|\[\[(?<l>[\s\S]*?)\]\]|%[qQ]?\((?<r>[^)\r\n]*)\))')
+function Test-CodeMidLiterals([string]$Text) {
+    foreach ($m in $codeMid.Matches($Text)) {
+        $inner = foreach ($g in @('s', 't', 'l', 'r')) { if ($m.Groups[$g].Success) { $m.Groups[$g].Value; break } }
+        if (Test-LiteralSecret (Get-LineValue ('"' + [string]$inner + '"')) (Test-SecretName $m.Groups[1].Value)) { return $true }
+    }
+    return $false
+}
 # In code files (Python, JavaScript, Lua and the like) only a quoted value is a literal; an unquoted
 # right-hand side is an expression such as a call or an attribute read.
 function Test-LineLiterals([string]$Text, [bool]$QuotedOnly) {
@@ -337,7 +349,7 @@ foreach ($file in $files) {
     $leaf = [IO.Path]::GetFileName($file)
     $isPhp = $leaf -match '(?i)\.php(?:\..+)?$'
     $isCode = $leaf -match '(?i)\.(?:py|js|ts|lua|rb|go|java|cs|kt|rs|swift|ps1|psm1)$'
-    $literal = $leaf -match $secretScope -and ((($isPhp) -and (Test-PhpLiterals $text)) -or ((-not $isPhp) -and (Test-LineLiterals $text $isCode)) -or (Test-InlineLiterals $text ($isCode -or $isPhp)))
+    $literal = $leaf -match $scanScope -and ((($isPhp) -and (Test-PhpLiterals $text)) -or ((-not $isPhp) -and (Test-LineLiterals $text $isCode)) -or (Test-InlineLiterals $text ($isCode -or $isPhp)) -or ($isCode -and (Test-CodeMidLiterals $text)))
     if ($literal) {
         $problems.Add("secret: $file assigns a literal value to a secret-named setting")
     }

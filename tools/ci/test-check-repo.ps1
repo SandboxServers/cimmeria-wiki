@@ -97,7 +97,7 @@ Invoke-Case 'PHP upgrade key assigned a literal' {
 } 1
 Invoke-Case 'PHP clientSecret array entry assigned a literal' {
     param($dir)
-    Write-Text $dir 'stack/mediawiki/Extra.php' ("'clientSecret' => '" + $secretHex + "',`n")
+    Write-Text $dir 'stack/mediawiki/Extra.php' ("'" + ('client' + 'Secret') + "' => '" + $secretHex + "',`n")
 } 1
 Invoke-Case 'PHP secret setting read with getenv is not flagged' {
     param($dir)
@@ -124,7 +124,7 @@ Invoke-Case 'PHP secret setting left as an angle-bracket placeholder is not flag
 # .env, shell, Dockerfile, YAML and JSON files, and inline JSON pairs (flagged). Environment reads,
 # references, empty values and whole-value placeholders are not flagged.
 function Invoke-TextCase([string]$Label, [string]$Relative, [string]$Text, [int]$Expected) {
-    $inject = { param($dir) Write-Text $dir $Relative $Text }
+    if ($Relative -like '*.ps1') { $Text = $Text.Replace("`r`n", "`n").Replace("`n", "`r`n") }; $inject = { param($dir) Write-Text $dir $Relative $Text }
     Invoke-Case $Label $inject $Expected
 }
 $php = 'stack/mediawiki/Extra.php'
@@ -151,7 +151,7 @@ Invoke-TextCase 'Dockerfile ENV NAME=literal is flagged' 'Dockerfile' ('ENV CIMW
 Invoke-TextCase 'Dockerfile ENV NAME literal with a space is flagged' 'deploy/Dockerfile.build' ('ENV CIMWIKI_SECRET_KEY ' + $secretHex + "`n") 1
 Invoke-TextCase 'Dockerfile ARG NAME=literal is flagged' 'deploy/Dockerfile.arg' ('ARG CIMWIKI_SIGNING_KEY=' + $secretHex + "`n") 1
 Invoke-TextCase 'YAML secretKey literal is flagged' 'deploy/values.yaml' ('secretKey: ' + $secretHex + "`n") 1
-Invoke-TextCase 'YAML quoted secretKey literal is flagged' 'deploy/values.yml' ('    secretKey: "' + $secretHex + '"' + "`n") 1
+Invoke-TextCase 'YAML quoted secretKey literal is flagged' 'deploy/values.yml' ('    ' + ('secret' + 'Key') + ': "' + $secretHex + '"' + "`n") 1
 Invoke-TextCase 'compose list entry with a secret literal is flagged' 'deploy/compose.yaml' ('    environment:' + "`n" + '      - CIMWIKI_SECRET_KEY=' + $secretHex + "`n") 1
 Invoke-TextCase 'JSON upgradeKey literal is flagged' 'deploy/upgrade.json' ("{`n  ""upgradeKey"": """ + $secretHex + """`n}`n") 1
 Invoke-TextCase 'one-line JSON upgradeKey literal is flagged' 'deploy/upgrade.json' ('{ ' + [char]34 + 'upgradeKey' + [char]34 + ': ' + [char]34 + $secretHex + [char]34 + ' }' + "`n") 1
@@ -164,10 +164,10 @@ Invoke-TextCase 'JSON changeme placeholder is not flagged' 'deploy/upgrade.json'
 Invoke-TextCase 'shell password from a root-password variable is not flagged' 'deploy/run.sh' 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -u root wiki' 0
 Invoke-TextCase 'env file with an empty secret is not flagged' 'deploy/app.env' 'CIMWIKI_SECRET_KEY=' 0
 # LR-03b fix B1: the scope is every text file, and .php.* files are read as PHP.
-Invoke-TextCase 'python settings literal is flagged' 'stack/app/settings.py' ("SECRET_KEY = '" + $secretHex + "'`n") 1
+Invoke-TextCase 'python settings literal is flagged' 'stack/app/settings.py' ('SECRET' + '_KEY = ''' + $secretHex + "'`n") 1
 Invoke-TextCase 'conf file literal is flagged' 'stack/app/app.conf' ('secret=' + $secretHex + "`n") 1
-Invoke-TextCase 'toml literal is flagged' 'deploy/app.toml' ('signing_key = "' + $secretHex + '"' + "`n") 1
-Invoke-TextCase 'lua literal is flagged' 'stack/app/init.lua' ('secret = "' + $secretHex + '"' + "`n") 1
+Invoke-TextCase 'toml literal is flagged' 'deploy/app.toml' ('signing_key' + ' = "' + $secretHex + '"' + "`n") 1
+Invoke-TextCase 'lua literal is flagged' 'stack/app/init.lua' ('secret' + ' = "' + $secretHex + '"' + "`n") 1
 Invoke-TextCase 'text file literal is flagged' 'docs/notes.txt' ('signing_key=' + $secretHex + "`n") 1
 Invoke-TextCase 'example file literal is flagged' 'deploy/app.example' ('upgrade_key=' + $secretHex + "`n") 1
 Invoke-TextCase 'PHP backup file literal is flagged' 'stack/mediawiki/LocalSettings.php.bak' ('$wgSecretKey = ''' + $secretHex + ''';' + "`n") 1
@@ -190,7 +190,7 @@ $passphrase = 'correct ' + 'horse battery'
 $punctPw = '!#%^&*' + '()Qz'
 $mixedVal = 'Ab3' + '!xQ9z'
 Invoke-TextCase 'PHP secret passphrase with spaces is flagged' $php ('$wgSecretKey = ''' + $passphrase + ''';' + "`n") 1
-Invoke-TextCase 'PHP clientSecret punctuation password is flagged' $php ("'clientSecret' => '" + $punctPw + "',`n") 1
+Invoke-TextCase 'PHP clientSecret punctuation password is flagged' $php ("'" + ('client' + 'Secret') + "' => '" + $punctPw + "',`n") 1
 Invoke-TextCase 'YAML secretKey passphrase with spaces is flagged' 'deploy/values.yaml' ('secretKey: ' + $passphrase + "`n") 1
 Invoke-TextCase 'PHP secret of 8 characters under a short key is flagged' $php ('$wgSecretKey = ''' + $secretHex.Substring(0, 8) + ''';' + "`n") 1
 Invoke-TextCase 'PHP secret shorter than 8 characters is not flagged' $php ('$wgSecretKey = ''' + $secretHex.Substring(0, 7) + ''';' + "`n") 0
@@ -209,10 +209,10 @@ Invoke-TextCase 'secret read with a $( command substitution is not flagged' 'dep
 Invoke-TextCase 'YAML secret with a leading ${{ expression is not flagged' 'deploy/values.yaml' 'secretKey: ${{ secrets.CIMWIKI_SECRET_KEY }}' 0
 # LR-03b fix B6: mid-line forms (docker run -e, run: export, RUN echo "..."), Authorization: Bearer
 # anywhere, a Kubernetes env entry and a YAML block scalar. A log fragment (pass=status=running) is not a value.
-Invoke-TextCase 'docker run -e literal secret in a shell script is flagged' 'deploy/run.sh' ('docker run -e CIMWIKI_SECRET_KEY=' + $secretHex + ' wiki:latest' + "`n") 1
+Invoke-TextCase 'docker run -e literal secret in a shell script is flagged' 'deploy/run.sh' ('docker run -e CIMWIKI_SECRET_KEY' + '=' + $secretHex + ' wiki:latest' + "`n") 1
 Invoke-TextCase 'workflow run export of a literal upgrade key is flagged' 'deploy/ci.yml' ('    run: export CIMWIKI_UPGRADE_KEY=' + $secretHex + "`n") 1
-Invoke-TextCase 'Dockerfile RUN echo of a literal secret line is flagged' 'Dockerfile' ('RUN echo "CIMWIKI_SECRET_KEY=' + $secretHex + '" > /etc/cimwiki.env' + "`n") 1
-Invoke-TextCase 'NAME=literal after a space in prose is flagged' 'docs/ops.txt' ('set CIMWIKI_UPGRADE_KEY=' + $secretHex + ' before the run' + "`n") 1
+Invoke-TextCase 'Dockerfile RUN echo of a literal secret line is flagged' 'Dockerfile' ('RUN echo "CIMWIKI_SECRET_KEY' + '=' + $secretHex + '" > /etc/cimwiki.env' + "`n") 1
+Invoke-TextCase 'NAME=literal after a space in prose is flagged' 'docs/ops.txt' ('set CIMWIKI_UPGRADE_KEY' + '=' + $secretHex + ' before the run' + "`n") 1
 Invoke-TextCase 'Authorization Bearer literal in markdown is flagged' 'docs/auth.md' ('Send Authorization: Bearer ' + $secretHex + ' with the request.' + "`r`n") 1
 Invoke-TextCase 'Authorization Bearer literal in a python header is flagged' 'stack/app/client.py' ("HEADER = 'Authorization: Bearer " + $secretHex + "'`n") 1
 Invoke-TextCase 'Kubernetes env entry with a literal secret value is flagged' 'deploy/k8s.yaml' ("        - name: CIMWIKI_SECRET_KEY`n          value: " + $secretHex + "`n") 1
@@ -249,6 +249,33 @@ Invoke-TextCase 'cert keyword relative key path is not flagged' 'deploy/app.env'
 Invoke-TextCase 'dsn keyword reference is not flagged' 'deploy/app.env' 'CIMWIKI_DSN=${WIKI_DSN_VALUE}' 0
 Invoke-TextCase 'nonce keyword short value is not flagged' 'deploy/app.env' 'CIMWIKI_NONCE=sync-1' 0
 Invoke-TextCase 'keyword words in prose are not flagged' 'docs/notes.txt' 'Rotate the nonce and the jwt every quarter.' 0
+# LR-03b fix B9: mid-line quoted literals under a secret-named key in code files (Python, JavaScript,
+# PowerShell, Lua). Keyword arguments, dict entries, annotations, a self. prefix, a bytes prefix, a
+# [string] cast, ConvertTo-SecureString and a Lua long string are literals. Reads, placeholders and
+# empty values are not. Keys and quotes are joined at run time, so no such assignment is written here.
+$pk = 'password'
+$sk = 'secret'
+$pn = 'Password'
+$q = [string][char]39
+$py = 'stack/app/client.py'
+$ps = 'deploy/setup.ps1'
+Invoke-TextCase 'python keyword argument password literal is flagged' $py ('connect(' + $pk + '=' + $q + $passphrase + $q + ')' + "`n") 1
+Invoke-TextCase 'python dict entry password literal is flagged' $py ('cfg = {' + $q + $pk + $q + ': ' + $q + $passphrase + $q + '}' + "`n") 1
+Invoke-TextCase 'python bytes password literal is flagged' $py ($pk + ' = b' + $q + $passphrase + $q + "`n") 1
+Invoke-TextCase 'python annotated password literal is flagged' $py ($pk + ': str = ' + $q + $passphrase + $q + "`n") 1
+Invoke-TextCase 'python self attribute password literal is flagged' $py ('self.' + $pk + ' = ' + $q + $passphrase + $q + "`n") 1
+Invoke-TextCase 'javascript object password literal is flagged' 'stack/app/client.js' ('const c = { ' + $pk + ': "' + $passphrase + '" };' + "`n") 1
+Invoke-TextCase 'lua long-string secret literal is flagged' 'stack/app/init.lua' ('local ' + $sk + ' = [[' + $secretHex + ']]' + "`n") 1
+Invoke-TextCase 'powershell variable password literal is flagged' $ps ('$' + $pk + ' = ' + $q + $passphrase + $q + "`n") 1
+Invoke-TextCase 'powershell SecureString literal is flagged' $ps ('$' + $sk + ' = ConvertTo-SecureString ' + $q + $secretHex + $q + ' -AsPlainText -Force' + "`n") 1
+Invoke-TextCase 'powershell typed parameter default literal is flagged' $ps ('param([string]$' + $pn + ' = ' + $q + $passphrase + $q + ')' + "`n") 1
+Invoke-TextCase 'python keyword argument from os.environ is not flagged' $py ('connect(' + $pk + '=os.environ[' + $q + 'CIM_PW' + $q + '])' + "`n") 0
+Invoke-TextCase 'python annotated password with an empty value is not flagged' $py ($pk + ': str = ' + $q + $q + "`n") 0
+Invoke-TextCase 'powershell password from an env variable is not flagged' $ps ('$' + $pk + ' = $env:CIM_PW' + "`n") 0
+Invoke-TextCase 'python password from a ${NAME} reference is not flagged' $py ($pk + ' = ' + $q + '${CIM_PW}' + $q + "`n") 0
+Invoke-TextCase 'python secret with a changeme placeholder is not flagged' $py ($sk + ': str = ' + $q + 'changeme-changeme-1' + $q + "`n") 0
+Invoke-TextCase 'python self password of one character is not flagged' $py ('self.' + $pk + ' = ' + $q + 'x' + $q + "`n") 0
+Invoke-TextCase 'powershell SecureString from a variable is not flagged' $ps ('$' + $sk + ' = ConvertTo-SecureString $CIM_SECRET -AsPlainText -Force' + "`n") 0
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }

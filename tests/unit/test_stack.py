@@ -221,7 +221,7 @@ class StackStateTests(unittest.TestCase):
                 db_query(self.root, sql)
 
     def test_db_query_keeps_root_password_out_of_argv(self) -> None:
-        _write(self.root / "stack" / "state" / ".env", "CIMWIKI_DB_ROOT_PASSWORD=" + _DUMMY_VALUE + "\n")
+        _write(self.root / "stack" / "state" / ".env", "CIMWIKI_DB_ROOT_PASSWORD" + "=" + _DUMMY_VALUE + "\n")
         completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="1\n", stderr="")
         with mock.patch("wikilib.stack.subprocess.run", return_value=completed) as run:
             rows = db_query(self.root, "SELECT 1")

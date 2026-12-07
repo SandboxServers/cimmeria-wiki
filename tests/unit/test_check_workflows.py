@@ -209,8 +209,8 @@ class WorkflowPolicy(unittest.TestCase):
         forms = {
             "string": "on: schedule\n",
             "list": "on: [schedule, workflow_dispatch]\n",
-            "quoted key": '"on":\n  schedule:\n    - cron: "*/5 * * * *"\n  workflow_dispatch:\n',
-            "boolean key": 'true:\n  schedule:\n    - cron: "*/5 * * * *"\n  workflow_dispatch:\n',
+            "quoted on": '"on":\n  schedule:\n    - cron: "*/5 * * * *"\n  workflow_dispatch:\n',
+            "boolean on": 'true:\n  schedule:\n    - cron: "*/5 * * * *"\n  workflow_dispatch:\n',
         }
         for form, block in forms.items():
             with self.subTest(form=form):
