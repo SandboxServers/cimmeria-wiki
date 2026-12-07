@@ -1,0 +1,111 @@
+name: uptime
+
+# Off-host probe of the public wiki. It runs on GitHub, so it sees an outage of the host itself.
+# Alerts once per failure transition: a failing run posts only when the previous scheduled run did not fail.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: uptime-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - name: Check configuration
+        env:
+          BASE_URL: ${{ vars.WIKI_BASE_URL }}
+        run: |
+          if [ -z "$BASE_URL" ]; then
+            echo "::error::repository variable WIKI_BASE_URL is not set; the uptime probe cannot run"
+            exit 1
+          fi
+
+      - name: Probe the wiki
+        id: probe
+        timeout-minutes: 5
+        env:
+          BASE_URL: ${{ vars.WIKI_BASE_URL }}
+        run: |
+          set -o pipefail
+          base="${BASE_URL%/}"
+          failed=""
+          check() {
+            local label="$1"
+            shift
+            if "$@" >/dev/null 2>&1; then
+              echo "ok: $label"
+            else
+              echo "::error::probe failed: $label"
+              failed="$failed $label"
+            fi
+          }
+          main_page() {
+            curl --fail --silent --max-time 20 --output /dev/null "$base/index.php?title=Main_Page"
+          }
+          api_siteinfo() {
+            curl --fail --silent --max-time 20 "$base/api.php?action=query&meta=siteinfo&format=json" \
+              | jq -e '.query.general' >/dev/null
+          }
+          load_startup() {
+            curl --fail --silent --max-time 20 --output /dev/null "$base/load.php?modules=startup&only=scripts&raw=1"
+          }
+          check main-page main_page
+          check api-siteinfo api_siteinfo
+          check load-startup load_startup
+          if [ -n "$failed" ]; then
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            echo "failures=${failed# }" >> "$GITHUB_OUTPUT"
+          else
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Alert on a failure transition
+        if: steps.probe.outputs.failed == 'true'
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FAILURES: ${{ steps.probe.outputs.failures }}
+          UPTIME_ALERT_WEBHOOK: ${{ secrets.UPTIME_ALERT_WEBHOOK }}
+        run: |
+          set -o pipefail
+          previous=$(gh run list --workflow uptime.yml --event schedule --status completed --limit 5 \
+            --json databaseId,conclusion \
+            | jq -r --argjson current "$RUN_ID" '[.[] | select(.databaseId != $current)][0].conclusion // "none"')
+          previous="${previous:-none}"
+          echo "previous scheduled run: $previous"
+          if [ "$previous" = "failure" ]; then
+            echo "the previous scheduled run also failed; no new alert"
+            exit 0
+          fi
+          if [ -z "$UPTIME_ALERT_WEBHOOK" ]; then
+            echo "::warning::UPTIME_ALERT_WEBHOOK is not set; no alert posted"
+            exit 0
+          fi
+          payload=$(jq -n --arg text "SGW wiki uptime check failed ($FAILURES). Run: $RUN_URL" '{text: $text}')
+          if curl --fail --silent --max-time 20 --header 'Content-Type: application/json' \
+            --data "$payload" "$UPTIME_ALERT_WEBHOOK" >/dev/null; then
+            echo "alert posted"
+          else
+            echo "::error::alert post failed; the webhook response is not shown"
+          fi
+
+      - name: Fail the job when the wiki is down
+        if: steps.probe.outputs.failed == 'true'
+        env:
+          FAILURES: ${{ steps.probe.outputs.failures }}
+        run: |
+          echo "::error::wiki probes failed:$FAILURES"
+          exit 1
