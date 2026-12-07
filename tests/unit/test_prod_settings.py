@@ -57,6 +57,24 @@ READER_FLAG_LINES = [
     "$wgAllowUserCss = false;",
     "$wgAllowUserJs = false;",
 ]
+# The ten containment rights. Each must finish, after every assignment in file order, as an explicit false.
+CONTAINMENT_RIGHTS = [
+    ("*", "edit"),
+    ("*", "createpage"),
+    ("*", "createtalk"),
+    ("*", "upload"),
+    ("*", "writeapi"),
+    ("*", "createaccount"),
+    ("user", "upload"),
+    ("user", "reupload"),
+    ("user", "reupload-shared"),
+    ("user", "createaccount"),
+]
+GROUP_ASSIGN = re.compile(r"^\$wgGroupPermissions\[(.+?)\]\[(.+?)\]\s*=\s*(.*?);$")
+LITERAL_KEY = re.compile(r"^'([^']*)'$")
+TRUE_FOR_OPEN_GROUP = re.compile(r"^\$wgGroupPermissions\['(\*|user)'\]\[[^\]]+\]\s*=\s*true;$")
+# Settings that can grant rights to '*' or 'user' by another route. This file must not set them.
+GROUP_HOOKS = ["$wgImplicitGroups", "$wgAutopromote", "$wgAddGroups"]
 
 
 def _code_lines(text: str) -> list[str]:
@@ -103,6 +121,48 @@ def _load_problems(text: str) -> list[str]:
         out.append("glob(")
     if re.search(r"require\b.*LocalSettings\.php", joined):
         out.append("require of LocalSettings.php")
+    return out
+
+
+def _group_state(code: list[str]) -> tuple[dict[tuple[str, str], bool], list[str]]:
+    """Apply every $wgGroupPermissions assignment in file order.
+
+    Returns the final value for each literal (group, right) pair, and the lines this check cannot
+    model. A key that is not a literal (the deploy loop's variables) may only assign false.
+    """
+    state: dict[tuple[str, str], bool] = {}
+    problems: list[str] = []
+    for line in code:
+        stripped = line.strip()
+        if not stripped.startswith("$wgGroupPermissions["):
+            continue
+        m = GROUP_ASSIGN.match(stripped)
+        if m is None:
+            problems.append(line)
+            continue
+        group_key, right_key, rhs = m.group(1).strip(), m.group(2).strip(), m.group(3).strip()
+        if rhs not in ("true", "false"):
+            problems.append(line)
+            continue
+        g = LITERAL_KEY.match(group_key)
+        r = LITERAL_KEY.match(right_key)
+        if g is None or r is None:
+            if rhs != "false":
+                problems.append(line)
+            continue
+        state[(g.group(1), r.group(1))] = rhs == "true"
+    return state, problems
+
+
+def _containment_failures(text: str) -> list[str]:
+    """Everything that breaks containment in a settings text. An empty list means it holds."""
+    code = _code_lines(text)
+    state, problems = _group_state(code)
+    out = [f"{g}:{r} does not end false" for g, r in CONTAINMENT_RIGHTS if state.get((g, r)) is not False]
+    out += [f"true assigned: {line.strip()}" for line in code if TRUE_FOR_OPEN_GROUP.match(line.strip())]
+    out += [f"cannot model: {line.strip()}" for line in problems]
+    joined = "\n".join(code)
+    out += [f"group hook present: {hook}" for hook in GROUP_HOOKS if hook in joined]
     return out
 
 
@@ -200,6 +260,7 @@ class ProdSettingsStatic(unittest.TestCase):
 # Planted fixtures: each one must turn the K1 checks red. They are held in memory, never written to disk.
 # Risk note (LR-17): the MediaWiki /mw-config installer writes its own LocalSettings.php. The K1 checks
 # keep the prod file the only settings source; the LR-17 packet must stop the installer from adding a second one.
+# Nothing yet checks that /mw-config/ is blocked (at the proxy or in the image). The LR-17 packet must add that check.
 FIXTURE_HEX_SECRET_KEY = "$wgSecretKey = '0123456789abcdef0123456789abcdef';\n"
 FIXTURE_CLIENT_SECRET = "$wgCimWikiClient = [ 'clientSecret' => 'xxxxxxxxxxxxxxxxxxxxxxxx' ];\n"
 FIXTURE_OVERLAY_GLOB = "foreach ( glob( '/cimwiki/overlays/*.php' ) as $overlay ) { require $overlay; }\n"
@@ -229,6 +290,66 @@ class K1PlantedFixtureStatic(unittest.TestCase):
 
     def test_require_of_p0_settings_goes_red(self) -> None:
         self.assertEqual(_load_problems(FIXTURE_P0_REQUIRE), ["require of LocalSettings.php"])
+
+
+def _insert_after(text: str, anchor: str, new_line: str) -> str:
+    out = []
+    for line in text.splitlines():
+        out.append(line)
+        if line.strip() == anchor:
+            out.append(new_line)
+    return "\n".join(out) + "\n"
+
+
+class ContainmentEvaluation(unittest.TestCase):
+    def test_final_values_of_the_ten_containment_rights_are_false(self) -> None:
+        state, problems = _group_state(_code_lines(PROD.read_text(encoding="utf-8")))
+        self.assertEqual(problems, [])
+        for pair in CONTAINMENT_RIGHTS:
+            with self.subTest(pair=pair):
+                self.assertIs(state.get(pair), False)
+
+    def test_prod_file_passes_containment(self) -> None:
+        self.assertEqual(_containment_failures(PROD.read_text(encoding="utf-8")), [])
+
+    def test_assignments_apply_in_file_order(self) -> None:
+        false_then_true = ["$wgGroupPermissions['x']['r'] = false;", "$wgGroupPermissions['x']['r'] = true;"]
+        true_then_false = ["$wgGroupPermissions['x']['r'] = true;", "$wgGroupPermissions['x']['r'] = false;"]
+        self.assertIs(_group_state(false_then_true)[0][("x", "r")], True)
+        self.assertIs(_group_state(true_then_false)[0][("x", "r")], False)
+
+    def test_non_literal_key_may_only_assign_false(self) -> None:
+        ok = _group_state(["$wgGroupPermissions[$cimwikiGroup][$cimwikiRight] = false;"])[1]
+        bad = _group_state(["$wgGroupPermissions[$cimwikiGroup][$cimwikiRight] = true;"])[1]
+        self.assertEqual(ok, [])
+        self.assertEqual(len(bad), 1)
+
+
+class ContainmentPlantedFixtures(unittest.TestCase):
+    def setUp(self) -> None:
+        self.prod = PROD.read_text(encoding="utf-8")
+
+    def test_appended_true_for_user_upload_goes_red(self) -> None:
+        planted = self.prod + "$wgGroupPermissions['user']['upload'] = true;\n"
+        failures = _containment_failures(planted)
+        self.assertIn("true assigned: $wgGroupPermissions['user']['upload'] = true;", failures)
+        self.assertIn("user:upload does not end false", failures)
+
+    def test_false_line_above_a_true_line_goes_red(self) -> None:
+        anchor = "$wgGroupPermissions['*']['edit'] = false;"
+        planted = _insert_after(self.prod, anchor, "$wgGroupPermissions['*']['edit'] = true;")
+        self.assertNotEqual(planted, self.prod)
+        failures = _containment_failures(planted)
+        self.assertIn("*:edit does not end false", failures)
+        self.assertIn("true assigned: $wgGroupPermissions['*']['edit'] = true;", failures)
+
+    def test_group_hook_goes_red(self) -> None:
+        failures = _containment_failures(self.prod + "$wgImplicitGroups[] = 'user';\n")
+        self.assertIn("group hook present: $wgImplicitGroups", failures)
+
+    def test_whole_group_array_goes_red(self) -> None:
+        failures = _containment_failures(self.prod + "$wgGroupPermissions['*'] = [ 'edit' => true ];\n")
+        self.assertTrue(any(f.startswith("cannot model:") for f in failures))
 
 
 class HostStubStatic(unittest.TestCase):
