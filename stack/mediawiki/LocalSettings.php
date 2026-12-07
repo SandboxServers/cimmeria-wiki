@@ -176,6 +176,10 @@ wfLoadExtension( 'Scribunto' );
 wfLoadExtension( 'CimWikiGuard' );
 $wgDebugLogGroups['CimWikiGuard'] = '/cimwiki/logs/guard.log';
 
+// The base image ships the Vector skin but does not enable it, and the drills never rendered HTML.
+wfLoadSkin( 'Vector' );
+$wgDefaultSkin = 'vector-2022';
+
 ## Flags written by the stack script (D-WB7, D-WB8).
 // Baseline: writes stay open until state/flags/deploy-mode exists (a later packet writes it).
 // With no flag present this is the open baseline, not a rights result.
