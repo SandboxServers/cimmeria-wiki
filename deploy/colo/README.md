@@ -44,6 +44,12 @@ The state lives under `./state` next to the compose file:
 
 Keep room for three database dumps.
 
+## Health and logs
+
+The `web` and `files` services have healthchecks. `web` sends a local request for the wiki's siteinfo API with php and reports healthy on an HTTP 200. `files` sends a local request to `/`. nginx answers `/` with 404 by design, so any HTTP response counts as healthy. `db` keeps its own check.
+
+All four services write logs with the Docker json-file driver, capped at 10 MB per file with five files kept. The files under `state/logs` are rotated by the logrotate file in operator step 7: weekly, or sooner at 10 MB, with eight rotated copies kept, compressed.
+
 ## What a failed deploy looks like
 
 A failed pre-update or post-update leaves `deploy-mode` in place and writes one line to `state/logs/deploy.log`. Watchtower logs an error, and the notification URL receives it. Nothing rolls back by itself. A pre-update that exits with status 75 under `read-only` skips the update for that poll, and nothing is written.
@@ -62,3 +68,4 @@ These steps are for the owner or a human operator. Agents never run them.
 4. Rollback: dispatch the release workflow with the rollback mode and the earlier tag. Watchtower picks up the new `:live` within five minutes.
 5. Restore across a schema change: stop `watchtower` and `web`. In `db`, drop and recreate the `wiki` database and load the chosen `state/checkpoints` dump as the root user, with the password taken from the container environment and never on a command line. Start `web`, remove `deploy-mode` (and `read-only`, if set) by hand, then start `watchtower`.
 6. Clearing a failed deploy: read `state/logs/deploy.log`, fix the cause, then remove `state/flags/deploy-mode` by hand.
+7. Logrotate: copy `deploy/colo/logrotate/cimwiki` to `/etc/logrotate.d/cimwiki` and change the path in it to the folder that holds `compose.yaml`. The file sets `su root root`, so rotation works when `state/logs` is not root-only, which is the case after step 1 makes it writable by the web server user. Check it with `logrotate -d /etc/logrotate.d/cimwiki` (debug mode, no change) before the first weekly run.
