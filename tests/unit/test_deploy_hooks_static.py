@@ -7,7 +7,11 @@ The live behaviour (exit 75, dump, install, health) is proven by tests/contract/
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -214,6 +218,103 @@ class PostUpdateTest(unittest.TestCase):
         self.assertIn('step install-release as_web php "$MW/maintenance/run.php" CimWikiGuard:InstallRelease', self.text)
         # No pipe anywhere in the hook feeds a step, so a failing command's status is never swallowed.
         self.assertNotRegex(self.text, r"\|\s*(as_web|php|sh)\b")
+
+
+FAILED_MARK = "post-update FAILED"
+# Stubs prepended to a copy of post-update.sh: the web wait passes at once, id reports a non-root user,
+# and the schema step fails. The copy's paths point at a temp directory. CIMWIKI_POST_UPDATE_LOCKED=1 skips flock.
+STUB_PREAMBLE = (
+    "id() { echo 1000; }\n"
+    "curl() { return 0; }\n"
+    "php() { echo 'php stub: schema update refused'; return 1; }\n"
+)
+
+
+class PostUpdateDedupeTest(unittest.TestCase):
+    """One deploy.log FAILED line per run id (the entrypoint start and the Watchtower label both run the hook).
+
+    The static test pins the code. The run test executes a copy of the hook with POSIX sh on a failing fixture,
+    so it runs only where sh is on PATH (Git Bash, Linux); elsewhere it is skipped and the static test stands.
+    """
+
+    def setUp(self) -> None:
+        self.text = _read(POST)
+        self.sh = shutil.which("sh") or ""
+
+    def test_failed_line_is_written_only_when_the_run_id_differs(self) -> None:
+        self.assertIn('LOGGED_FAIL="$FLAGS/post-update-logged-run"', self.text)
+        self.assertIn('[ "$(head -n 1 "$LOGGED_FAIL" 2>/dev/null || true)" = "$RUN_ID" ]', self.text)
+        self.assertLess(_pos(self.text, 'LOGGED_FAIL="$FLAGS'), _pos(self.text, "fail() {"))
+        self.assertLess(_pos(self.text, "RUN_ID=$(head"), _pos(self.text, "fail() {"))
+        fail_body = re.search(r"fail\(\) \{([\s\S]*?)\n\}", self.text)
+        self.assertIsNotNone(fail_body)
+        body = fail_body.group(1)
+        # The line is written in the else branch only; the state file names the run after the line.
+        self.assertRegex(body, r'if failure_logged_for_this_run; then[\s\S]*?else\s+printf \'%s\\n\' "\$line" >> "\$LOGS/deploy\.log"')
+        self.assertRegex(body, r'if \[ -n "\$RUN_ID" \]; then\s+printf \'%s\\n\' "\$RUN_ID" > "\$LOGGED_FAIL"')
+        # A failure still exits 1 whether or not its line was written.
+        self.assertIn("exit 1", body)
+        self.assertLess(_pos(body, "failure_logged_for_this_run"), _pos(body, "exit 1"))
+        # The empty-id guard: no run id, no dedupe.
+        helper = re.search(r"failure_logged_for_this_run\(\) \{([\s\S]*?)\n\}", self.text)
+        self.assertIsNotNone(helper)
+        self.assertIn('[ -n "$RUN_ID" ] || return 1', helper.group(1))
+
+    def _run_fixture(self, flags: Path, logs: Path, script_dir: Path) -> subprocess.CompletedProcess:
+        text = self.text.replace("FLAGS=/cimwiki/flags", f"FLAGS={flags.as_posix()}", 1)
+        text = text.replace("LOGS=/cimwiki/logs", f"LOGS={logs.as_posix()}", 1)
+        text = text.replace("set -eu\n", "set -eu\n" + STUB_PREAMBLE, 1)
+        self.assertIn(f"FLAGS={flags.as_posix()}", text)
+        self.assertIn(f"LOGS={logs.as_posix()}", text)
+        script = script_dir / "post-update-copy.sh"
+        script.write_bytes(text.encode("utf-8"))
+        env = dict(os.environ, CIMWIKI_POST_UPDATE_LOCKED="1")
+        return subprocess.run([self.sh, script.as_posix()], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=60, env=env)
+
+    def _failed_lines(self, logs: Path) -> list[str]:
+        path = logs / "deploy.log"
+        return [x for x in path.read_text(encoding="utf-8").splitlines() if FAILED_MARK in x] if path.exists() else []
+
+    def test_two_invocations_for_one_failing_run_write_one_line(self) -> None:
+        if not self.sh:
+            self.skipTest("no POSIX sh on PATH; the static test pins the dedupe code")
+        run_id = "0123456789abcdef"
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            flags, logs = base / "flags", base / "logs"
+            flags.mkdir()
+            logs.mkdir()
+            (flags / "deploy-run").write_text(run_id + "\n", encoding="utf-8")
+            (flags / "deploy-mode").write_text(f"deploy 20260101T000000Z run={run_id}\n", encoding="utf-8")
+            first = self._run_fixture(flags, logs, base)
+            second = self._run_fixture(flags, logs, base)
+            self.assertEqual((first.returncode, second.returncode), (1, 1), second.stderr)
+            self.assertEqual(len(self._failed_lines(logs)), 1)
+            self.assertIn("step=update.php", self._failed_lines(logs)[0])
+            self.assertIn("already in deploy.log", second.stderr)
+            self.assertEqual((flags / "deploy-mode").read_text(encoding="utf-8"),
+                             f"deploy 20260101T000000Z run={run_id}\n")
+            # A later run with its own id is a new failure and gets its own line.
+            (flags / "deploy-run").write_text("fedcba9876543210\n", encoding="utf-8")
+            third = self._run_fixture(flags, logs, base)
+            self.assertEqual(third.returncode, 1)
+            self.assertEqual(len(self._failed_lines(logs)), 2)
+            self.assertEqual((flags / "post-update-logged-run").read_text(encoding="utf-8"),
+                             "fedcba9876543210\n")
+
+    def test_no_run_id_is_never_deduplicated(self) -> None:
+        if not self.sh:
+            self.skipTest("no POSIX sh on PATH; the static test pins the dedupe code")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            flags, logs = base / "flags", base / "logs"
+            flags.mkdir()
+            logs.mkdir()
+            for _ in range(2):
+                self.assertEqual(self._run_fixture(flags, logs, base).returncode, 1)
+            self.assertEqual(len(self._failed_lines(logs)), 2)
+            self.assertFalse((flags / "post-update-logged-run").exists())
 
 
 class InstallReleaseTest(unittest.TestCase):
