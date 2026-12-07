@@ -40,6 +40,11 @@ IMAGETOOLS_CREATE = re.compile(r"imagetools\s+create\b")
 PREFER_INDEX_FALSE = re.compile(r"--prefer-index=false\b")
 IDENTITY = re.compile(
     r'--certificate-identity\s+"?[^\s"]*SandboxServers/cimmeria-wiki[^\s"]*@refs/heads/main')
+# LR-03b: a step that builds or pushes an image (docker build, buildx, docker push, the build-push
+# action or imagetools create) may name no secret except GITHUB_TOKEN, for the registry login.
+BUILD_STEP = re.compile(
+    r"\b(?:docker\s+(?:build|buildx|push)|buildx|build-push-action|imagetools\s+create)\b",
+    re.IGNORECASE)
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 
 
@@ -168,6 +173,42 @@ def _grant_scopes(data):
             yield f"job {job_name}", job["permissions"]
 
 
+def _is_build_step(step: dict) -> bool:
+    """True when a step's uses or run text builds or pushes an image."""
+    return any(isinstance(value, str) and BUILD_STEP.search(value)
+               for value in (step.get("uses"), step.get("run")))
+
+
+def _build_secret_problems(name: str, data: dict) -> list[str]:
+    """Refuse any secret other than GITHUB_TOKEN in a step that builds or pushes an image.
+
+    Env set at the top level and on the job is inherited by the step, so it is read too.
+    """
+    found = []
+    top_env = list(_strings(data.get("env")))
+    for job_name, job in _jobs(data):
+        steps = job.get("steps")
+        if not isinstance(steps, list):
+            continue
+        inherited = [*top_env, *_strings(job.get("env"))]
+        for number, step in enumerate(steps, start=1):
+            if not isinstance(step, dict) or not _is_build_step(step):
+                continue
+            sources = [*inherited, *_strings(step)]
+            names: dict[str, str] = {}
+            for source in sources:
+                for secret in SECRET.findall(source):
+                    if secret.upper() != "GITHUB_TOKEN":
+                        names.setdefault(secret.upper(), secret)
+            where = f"{name}: job {job_name} step {number} builds or pushes an image"
+            for secret in names.values():
+                found.append(f"{where}, so it may name only secrets.GITHUB_TOKEN, not secrets.{secret}")
+            if any(SECRET_INDEX.search(source) for source in sources):
+                found.append(f"{where}, so it may name only secrets.GITHUB_TOKEN, and not secrets "
+                             "without a direct .NAME")
+    return found
+
+
 def _statements(text: str, pattern: re.Pattern) -> list[str]:
     """Return each statement matching pattern: its line plus any trailing-backslash lines."""
     lines = text.splitlines()
@@ -269,6 +310,7 @@ def _check_file(path: Path) -> list[str]:
         if any(key == "secrets" for key, _ in _pairs(job)):
             found.append(f"{name}: job {job_name} passes secrets by key (secrets: inherit or a map), "
                          "name each secret as secrets.NAME")
+    found.extend(_build_secret_problems(name, data))
     if any(LOCAL_ONLY.search(source) for source in texts):
         found.append(f"{name}: contains --local-only or -LocalOnly, which are for local drills only")
     found.extend(_escape_problems(name, text))

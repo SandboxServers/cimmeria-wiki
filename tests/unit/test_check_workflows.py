@@ -371,5 +371,103 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertEqual(found, [self.OTHER_MSG])
 
 
+# LR-03b: a step that builds or pushes an image may name only secrets.GITHUB_TOKEN.
+IMAGE_HEADER = """name: image
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+"""
+IMAGE_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n"
+IMAGE_BUILD_ACTION = ("      - name: Build\n"
+                      "        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0\n"
+                      "        with:\n          context: .\n          build-args: |\n            BASE=example\n")
+
+
+def build_message(step, secret):
+    return (f"image.yml: job build step {step} builds or pushes an image, so it may name only "
+            f"secrets.GITHUB_TOKEN, not secrets.{secret}")
+
+
+IMAGE_REFERENCE_MSG = "image.yml: references secrets.CIMWIKI_KEY, which this workflow may not use"
+
+
+class BuildStepSecrets(unittest.TestCase):
+    def image_problems(self, steps, header=IMAGE_HEADER):
+        with tempfile.TemporaryDirectory() as temporary:
+            (Path(temporary) / "image.yml").write_text(header + steps, encoding="utf-8")
+            return problems(Path(temporary))
+
+    def test_build_steps_without_secrets_pass(self):
+        self.assertEqual(self.image_problems(IMAGE_CHECKOUT + IMAGE_BUILD_ACTION), [])
+
+    def test_build_action_with_registry_secret_is_rejected(self):
+        text = (IMAGE_CHECKOUT + IMAGE_BUILD_ACTION).replace(
+            "            BASE=example\n", "            BASE=${{ secrets.CIMWIKI_KEY }}\n")
+        self.assertEqual(self.image_problems(text), [IMAGE_REFERENCE_MSG, build_message(2, "CIMWIKI_KEY")])
+
+    def test_docker_build_run_with_secret_is_rejected(self):
+        steps = (IMAGE_CHECKOUT + "      - name: Build\n        run: docker build -t example:test "
+                 "--build-arg K=${{ secrets.CIMWIKI_KEY }} .\n")
+        self.assertEqual(self.image_problems(steps), [IMAGE_REFERENCE_MSG, build_message(2, "CIMWIKI_KEY")])
+
+    def test_buildx_and_push_runs_with_secret_are_rejected(self):
+        for command in ("docker buildx build -t example:test .", "docker push example:test"):
+            with self.subTest(command=command):
+                steps = (IMAGE_CHECKOUT + "      - name: Build\n        run: "
+                         + command + " ${{ secrets.CIMWIKI_KEY }}\n")
+                self.assertIn(build_message(2, "CIMWIKI_KEY"), self.image_problems(steps))
+
+    def test_build_step_with_github_token_passes(self):
+        steps = (IMAGE_CHECKOUT + "      - name: Build\n        env:\n"
+                 "          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n"
+                 "        run: docker build -t example:test .\n")
+        self.assertEqual(self.image_problems(steps), [])
+
+    def test_job_env_with_secret_is_inherited_by_build_step(self):
+        header = IMAGE_HEADER.replace("    runs-on: ubuntu-latest\n",
+                                      "    runs-on: ubuntu-latest\n    env:\n"
+                                      "      KEY: ${{ secrets.CIMWIKI_KEY }}\n", 1)
+        steps = IMAGE_CHECKOUT + "      - name: Build\n        run: docker build -t example:test .\n"
+        self.assertEqual(self.image_problems(steps, header=header),
+                         [IMAGE_REFERENCE_MSG, build_message(2, "CIMWIKI_KEY")])
+
+    def test_indexed_secrets_in_build_step_are_rejected(self):
+        steps = (IMAGE_CHECKOUT + "      - name: Build\n        run: docker build -t example:test "
+                 "${{ secrets['GITHUB_TOKEN'] }}\n")
+        found = self.image_problems(steps)
+        self.assertIn("image.yml: job build step 2 builds or pushes an image, so it may name only "
+                      "secrets.GITHUB_TOKEN, and not secrets without a direct .NAME", found)
+
+    def test_registry_login_with_github_token_and_separate_build_passes(self):
+        login = ("      - name: Log in\n"
+                 "        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0\n"
+                 "        with:\n          registry: ghcr.io\n          username: example\n"
+                 "          password: ${{ secrets.GITHUB_TOKEN }}\n")
+        self.assertEqual(self.image_problems(IMAGE_CHECKOUT + login + IMAGE_BUILD_ACTION), [])
+
+    def test_secret_in_the_real_release_build_args_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "workflows"
+            shutil.copytree(REAL_DIR, target)
+            path = target / "image.yml"
+            text = path.read_text(encoding="utf-8")
+            old = "            BASE=${{ env.IMAGE }}@${{ steps.build.outputs.digest }}\n"
+            self.assertEqual(text.count(old), 1, "fixture text not unique in image.yml")
+            path.write_text(text.replace(old, old + "            KEY=${{ secrets.CIMWIKI_KEY }}\n", 1),
+                            encoding="utf-8")
+            found = problems(target)
+        self.assertEqual(found, [IMAGE_REFERENCE_MSG, build_message(9, "CIMWIKI_KEY")])
+
+
 if __name__ == "__main__":
     unittest.main()
