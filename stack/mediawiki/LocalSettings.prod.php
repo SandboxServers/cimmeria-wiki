@@ -97,12 +97,10 @@ $wgGroupPermissions['trusted']['upload'] = true;
 $wgGroupPermissions['trusted']['reupload'] = true;
 $wgGroupPermissions['trusted']['patrol'] = true;
 $wgGroupPermissions['trusted']['autopatrol'] = true;
-$wgGroupPermissions['trusted']['skip-moderation'] = true;
 
 $wgGroupPermissions['moderator']['patrol'] = true;
 $wgGroupPermissions['moderator']['rollback'] = true;
 $wgGroupPermissions['moderator']['block'] = true;
-$wgGroupPermissions['moderator']['moderation'] = true;
 
 $wgGroupPermissions['sysop']['editgenerated'] = true;
 $wgGroupPermissions['sysop']['editagentpages'] = true;
