@@ -124,7 +124,7 @@ Invoke-Case 'PHP secret setting left as an angle-bracket placeholder is not flag
 # .env, shell, Dockerfile, YAML and JSON files, and inline JSON pairs (flagged). Environment reads,
 # references, empty values and whole-value placeholders are not flagged.
 function Invoke-TextCase([string]$Label, [string]$Relative, [string]$Text, [int]$Expected) {
-    $inject = { param($dir) Write-Text $dir $Relative $Text }.GetNewClosure()
+    $inject = { param($dir) Write-Text $dir $Relative $Text }
     Invoke-Case $Label $inject $Expected
 }
 $php = 'stack/mediawiki/Extra.php'
