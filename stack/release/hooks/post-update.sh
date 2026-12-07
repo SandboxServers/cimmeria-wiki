@@ -43,9 +43,19 @@ deploy_flag_is_this_run() {
 	esac
 }
 
+# The run id whose FAILED line was written last. The entrypoint start and the Watchtower label both run
+# this hook for the same run id, so the second invocation finds the id here and writes no second line.
+# It still fails (exit 1). An empty run id is never recorded, so its lines are written as before.
+LOGGED_FAIL="$FLAGS/post-update-logged-run"
+
+failure_logged_for_this_run() {
+	[ -n "$RUN_ID" ] || return 1
+	[ "$(head -n 1 "$LOGGED_FAIL" 2>/dev/null || true)" = "$RUN_ID" ]
+}
+
 # fail <step> [output-file]: deploy-mode is left as it is; one log line with the step and, when a file
 # is given, the first 400 characters of its text with control characters removed (newlines and tabs
-# become spaces). The file is removed. Non-zero exit so Watchtower notifies.
+# become spaces). The file is removed. Non-zero exit so Watchtower notifies. At most one line per run id.
 fail() {
 	reason=''
 	if [ -n "${2:-}" ] && [ -f "$2" ]; then
@@ -56,8 +66,15 @@ fail() {
 	if [ -n "$reason" ]; then
 		line="$line reason=$reason"
 	fi
-	printf '%s\n' "$line" >> "$LOGS/deploy.log" 2>/dev/null || true
-	echo "post-update: FAILED at $1; deploy-mode left set (exit 1)" >&2
+	if failure_logged_for_this_run; then
+		echo "post-update: FAILED at $1; this run's line is already in deploy.log" >&2
+	else
+		printf '%s\n' "$line" >> "$LOGS/deploy.log" 2>/dev/null || true
+		if [ -n "$RUN_ID" ]; then
+			printf '%s\n' "$RUN_ID" > "$LOGGED_FAIL" 2>/dev/null || true
+		fi
+		echo "post-update: FAILED at $1; deploy-mode left set (exit 1)" >&2
+	fi
 	exit 1
 }
 
