@@ -20,6 +20,7 @@ COLO = COLO_DIR / "compose.yaml"
 ENV_EXAMPLE = COLO_DIR / "env.example"
 COLO_README = COLO_DIR / "README.md"
 COLO_NGINX = COLO_DIR / "nginx.conf"
+COLO_LOGROTATE = COLO_DIR / "logrotate" / "cimwiki"
 LOCAL = ROOT / "stack" / "release" / "watchtower.yaml"
 STACK_NGINX = ROOT / "stack" / "files" / "nginx.conf"
 
@@ -264,6 +265,49 @@ class ColoTemplateTest(unittest.TestCase):
         files_mounts = [str(v) for v in self.colo["services"]["files"]["volumes"]]
         self.assertIn("./nginx.conf:/etc/nginx/conf.d/default.conf:ro", files_mounts)
         self.assertEqual(_ip_literals(COLO_NGINX.read_text(encoding="utf-8")), [])
+
+    def test_t14_web_and_files_have_healthchecks(self) -> None:
+        # web: php is in the image, so the probe is a php command with no address literal (localhost).
+        web_hc = self.colo["services"]["web"]["healthcheck"]
+        self.assertEqual(web_hc["test"][:3], ["CMD", "php", "-r"])
+        self.assertIn("localhost", web_hc["test"][3])
+        self.assertIn("api.php?action=query&meta=siteinfo", web_hc["test"][3])
+        # files: busybox wget in the alpine image; any HTTP response passes, because / answers 404.
+        files_hc = self.colo["services"]["files"]["healthcheck"]
+        self.assertEqual(files_hc["test"][0], "CMD-SHELL")
+        self.assertIn("wget", files_hc["test"][1])
+        self.assertIn("grep -q HTTP", files_hc["test"][1])
+        for svc_name in ("web", "files"):
+            hc = self.colo["services"][svc_name]["healthcheck"]
+            with self.subTest(service=svc_name):
+                for key in ("interval", "timeout", "retries", "start_period"):
+                    self.assertIn(key, hc)
+
+    def test_t15_every_service_caps_json_file_logs(self) -> None:
+        for svc_name, svc in self.colo["services"].items():
+            with self.subTest(service=svc_name):
+                logging = svc.get("logging") or {}
+                self.assertEqual(logging.get("driver"), "json-file")
+                options = logging.get("options") or {}
+                self.assertEqual(str(options.get("max-size")), "10m")
+                self.assertEqual(str(options.get("max-file")), "5")
+
+    def test_t16_logrotate_file_rotates_state_logs(self) -> None:
+        text = COLO_LOGROTATE.read_text(encoding="utf-8")
+        lines = [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")]
+        self.assertEqual(lines[0], "/opt/cimwiki/state/logs/*.log {")
+        self.assertEqual(lines[-1], "}")
+        directives = set(lines[1:-1])
+        for expected in ("weekly", "maxsize 10M", "rotate 8", "compress", "copytruncate", "missingok", "notifempty"):
+            with self.subTest(directive=expected):
+                self.assertIn(expected, directives)
+        self.assertEqual(_ip_literals(text), [])
+        self.assertIsNone(re.search(r"https?://", text, re.IGNORECASE))
+
+    def test_t17_readme_has_logrotate_step_and_health_section(self) -> None:
+        self.assertIn("7. Logrotate: copy `deploy/colo/logrotate/cimwiki`", self.readme_text)
+        self.assertIn("## Health and logs", self.readme_text)
+        self.assertIn("/etc/logrotate.d/cimwiki", self.readme_text)
 
 
 if __name__ == "__main__":
