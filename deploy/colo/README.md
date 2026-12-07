@@ -72,7 +72,7 @@ The runbook `docs/runbooks/host-settings.md` named in the stub's header comment 
 
 ## CAPTCHA names
 
-The production settings read two secret-store names, `CIMWIKI_CAPTCHA_QUESTION` and `CIMWIKI_CAPTCHA_ANSWER`. They load ConfirmEdit with QuestyCaptcha only when both are non-empty. While either is unset, no captcha runs and account opening stays blocked. These names are not yet passed through `compose.yaml` or listed in `env.example`. That change touches `compose.yaml` and is not in this commit, so until it lands the web container does not see them and the captcha stays off.
+The production settings read two secret-store names, `CIMWIKI_CAPTCHA_QUESTION` and `CIMWIKI_CAPTCHA_ANSWER`. They load ConfirmEdit with QuestyCaptcha only when both are non-empty. While either is unset, no captcha runs and account opening stays blocked. `compose.yaml` passes both names to `web` with an empty default, and `env.example` lists them with empty values. An unset name stays empty, so the captcha stays off until both values are set in the secret store.
 
 ## Health and logs
 
