@@ -488,6 +488,67 @@ class ContainmentPlantedFixtures(unittest.TestCase):
         self.assertIn(f"cannot model: {line}", failures)
 
 
+CAPTCHA_IF = "if ( $cimwikiCaptchaQuestion !== '' && $cimwikiCaptchaAnswer !== '' ) {"
+CAPTCHA_READ = re.compile(r"^\$cimwikiCaptcha(Question|Answer) = \(string\)getenv\( 'CIMWIKI_CAPTCHA_(QUESTION|ANSWER)' \);$")
+CAPTCHA_LOADS = ("ConfirmEdit", "ConfirmEdit/QuestyCaptcha")
+# Literals allowed inside the captcha block. Names and class and trigger keys only; no question or answer value.
+CAPTCHA_LITERALS = frozenset({
+    "CIMWIKI_CAPTCHA_QUESTION", "CIMWIKI_CAPTCHA_ANSWER", "ConfirmEdit", "ConfirmEdit/QuestyCaptcha",
+    "QuestyCaptcha", "question", "answer", "edit", "create", "sendemail", "addurl", "createaccount", "badlogin", "",
+})
+
+
+def _captcha_block(code: list[str]) -> list[str]:
+    """The code lines from the captcha if-line to its closing brace at column zero. The block has no nested if."""
+    start = code.index(CAPTCHA_IF)
+    end = code.index("}", start)
+    return code[start:end + 1]
+
+
+class CaptchaStatic(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.prod = PROD.read_text(encoding="utf-8")
+        cls.code = [line.strip() for line in _code_lines(cls.prod)]
+
+    def test_captcha_values_are_read_only_through_getenv(self) -> None:
+        reads = [line for line in self.code if line.startswith("$cimwikiCaptcha") and "=" in line and "getenv" in line]
+        self.assertEqual(len(reads), 2)
+        for line in reads:
+            with self.subTest(line=line):
+                self.assertRegex(line, CAPTCHA_READ)
+
+    def test_captcha_loads_only_inside_the_both_set_condition(self) -> None:
+        block = _captcha_block(self.code)
+        self.assertEqual(self.code.count(CAPTCHA_IF), 1)
+        for name in CAPTCHA_LOADS:
+            with self.subTest(name=name):
+                line = f"wfLoadExtension( '{name}' );"
+                self.assertEqual(self.code.count(line), 1)
+                self.assertIn(line, block)
+
+    def test_captcha_block_has_no_secret_literal(self) -> None:
+        block = "\n".join(_captcha_block(self.code))
+        for lit in _literals(block):
+            with self.subTest(literal=lit):
+                self.assertIn(lit, CAPTCHA_LITERALS)
+        self.assertEqual(_literal_problems(_captcha_block(self.code)), [])
+
+    def test_captcha_triggers_and_class_are_set_inside_the_block(self) -> None:
+        block = _captcha_block(self.code)
+        self.assertIn("$wgCaptchaClass = 'QuestyCaptcha';", block)
+        triggers = next(line for line in block if line.startswith("$wgCaptchaTriggers = ["))
+        for key in ("edit", "create", "createaccount", "badlogin"):
+            with self.subTest(key=key):
+                self.assertIn(f"'{key}' => true", triggers)
+
+    def test_no_captcha_value_in_the_file(self) -> None:
+        self.assertIsNone(re.search(r"CAPTCHA_(QUESTION|ANSWER)\s*=\s*['\"]?[^'\"\s;)]", self.prod))
+
+    def test_captcha_comment_says_account_opening_stays_blocked(self) -> None:
+        self.assertIn("stays blocked until both are set", self.prod)
+
+
 class HostStubStatic(unittest.TestCase):
     def test_stub_is_exactly_three_lines_with_final_newline(self) -> None:
         raw = STUB.read_bytes()

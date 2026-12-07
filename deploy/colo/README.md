@@ -70,6 +70,10 @@ HTTPS is enforced at the public proxy, not by MediaWiki. The proxy terminates TL
 
 The runbook `docs/runbooks/host-settings.md` named in the stub's header comment does not exist yet. LR-31 creates it. The stub is pinned by hash, so its comment is not changed here.
 
+## CAPTCHA names
+
+The production settings read two secret-store names, `CIMWIKI_CAPTCHA_QUESTION` and `CIMWIKI_CAPTCHA_ANSWER`. They load ConfirmEdit with QuestyCaptcha only when both are non-empty. While either is unset, no captcha runs and account opening stays blocked. These names are not yet passed through `compose.yaml` or listed in `env.example`. That change touches `compose.yaml` and is not in this commit, so until it lands the web container does not see them and the captcha stays off.
+
 ## Health and logs
 
 The `web` and `files` services have healthchecks. `web` sends a local request for the wiki's siteinfo API with php and reports healthy on an HTTP 200. `files` sends a local request to `/`. nginx answers `/` with 404 by design, so any HTTP response counts as healthy. `db` keeps its own check.

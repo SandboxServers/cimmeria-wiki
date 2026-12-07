@@ -197,6 +197,20 @@ wfLoadExtension( 'AbuseFilter' );
 wfLoadExtension( 'SpamBlacklist' );
 wfLoadExtension( 'TitleBlacklist' );
 wfLoadExtension( 'Nuke' );
+// CAPTCHA (ConfirmEdit with QuestyCaptcha). The question and answer are secret-store values, read only here.
+// Both must be non-empty. When either is unset, ConfirmEdit is not loaded and no captcha runs. Account opening
+// stays blocked until both are set and [include:client-ip] lands (createaccount stays false above).
+$cimwikiCaptchaQuestion = (string)getenv( 'CIMWIKI_CAPTCHA_QUESTION' );
+$cimwikiCaptchaAnswer = (string)getenv( 'CIMWIKI_CAPTCHA_ANSWER' );
+if ( $cimwikiCaptchaQuestion !== '' && $cimwikiCaptchaAnswer !== '' ) {
+	wfLoadExtension( 'ConfirmEdit' );
+	wfLoadExtension( 'ConfirmEdit/QuestyCaptcha' );
+	// Format from includes/QuestyCaptcha/QuestyCaptcha.php in the pinned image: a list of question and answer pairs.
+	$wgCaptchaClass = 'QuestyCaptcha';
+	$wgCaptchaQuestions = [ [ 'question' => $cimwikiCaptchaQuestion, 'answer' => $cimwikiCaptchaAnswer ] ];
+	// Trigger keys as in the ConfirmEdit README of the pinned image. Edits, creates, account creation and failed logins get the captcha.
+	$wgCaptchaTriggers = [ 'edit' => true, 'create' => true, 'sendemail' => false, 'addurl' => true, 'createaccount' => true, 'badlogin' => true ];
+}
 // No central filter database: no filter set is fetched from another wiki.
 $wgAbuseFilterCentralDB = false;
 // Safe actions only: warn, disallow and tag. Block, block-autopromote, range block, degroup and throttle stay off.
