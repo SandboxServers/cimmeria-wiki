@@ -190,6 +190,23 @@ $wgCimWikiFence = [
 wfLoadExtension( 'Scribunto' );
 wfLoadExtension( 'CimWikiGuard' );
 
+## Anti-abuse (LR-13). The extensions are bundled in the pinned image (versions.lock.json, bundled_extensions).
+## This block loads them and sets safe defaults. It adds no grant. Readers get no filter or log rights (see below).
+// LR-13 anti-abuse begin
+wfLoadExtension( 'AbuseFilter' );
+wfLoadExtension( 'SpamBlacklist' );
+wfLoadExtension( 'TitleBlacklist' );
+wfLoadExtension( 'Nuke' );
+// No central filter database: no filter set is fetched from another wiki.
+$wgAbuseFilterCentralDB = false;
+// Safe actions only: warn, disallow and tag. Block, block-autopromote, range block, degroup and throttle stay off.
+$wgAbuseFilterActions = [ 'throttle' => false, 'warn' => true, 'disallow' => true, 'blockautopromote' => false, 'block' => false, 'rangeblock' => false, 'degroup' => false, 'tag' => true ];
+// Local lists only: the on-wiki MediaWiki page. No remote URL is fetched.
+// This version of SpamBlacklist reads $wgBlacklistSettings['spam']['files'], not $wgSpamBlacklistFiles. Empty means no remote list.
+$wgTitleBlacklistSources = [ [ 'type' => 'localpage', 'src' => 'MediaWiki:Titleblacklist' ] ];
+$wgBlacklistSettings = [ 'spam' => [ 'files' => [] ] ];
+// LR-13 anti-abuse end
+
 ## Skin: Vector is an interim load, as in the P0 base file.
 wfLoadSkin( 'Vector' );
 $wgDefaultSkin = 'vector-2022';
@@ -197,7 +214,6 @@ $wgDefaultSkin = 'vector-2022';
 ## INCLUDE POINTS for later packets. Each one is a marker comment only and sets nothing yet.
 ## A packet that fills one in keeps every secret in getenv( 'CIMWIKI_...' ) and passes the LR-03 static test.
 ## [include:moderation]      moderation extension: load and its settings go here.
-## [include:anti-abuse]      anti-abuse settings go here.
 ## [include:rate-limits]     wiki-side rate limits go here. The defaults apply until then.
 ## [include:client-ip]       trusted proxy and real client IP settings go here.
 

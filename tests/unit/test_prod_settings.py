@@ -177,6 +177,20 @@ def _revoke_problems(code: list[str]) -> list[str]:
     return out
 
 
+ANTI_ABUSE_LOADS = ("AbuseFilter", "SpamBlacklist", "TitleBlacklist", "Nuke")
+ANTI_ABUSE_BEGIN = "// LR-13 anti-abuse begin"
+ANTI_ABUSE_END = "// LR-13 anti-abuse end"
+
+
+def _anti_abuse_block(text: str) -> list[str]:
+    """The raw lines between the LR-13 begin and end markers. Exactly one pair must exist."""
+    lines = [line.strip() for line in text.splitlines()]
+    if lines.count(ANTI_ABUSE_BEGIN) != 1 or lines.count(ANTI_ABUSE_END) != 1:
+        raise AssertionError("the anti-abuse block needs exactly one begin and one end marker")
+    start, end = lines.index(ANTI_ABUSE_BEGIN), lines.index(ANTI_ABUSE_END)
+    return lines[start + 1:end]
+
+
 def _containment_failures(text: str) -> list[str]:
     """Everything that breaks containment in a settings text. An empty list means it holds."""
     code = _code_lines(text)
@@ -224,11 +238,35 @@ class ProdSettingsStatic(unittest.TestCase):
         self.assertNotIn("$wgCimWikiProbeSchema", joined)
         self.assertNotIn("$wgRateLimits", joined)
 
-    def test_no_moderation_or_abuse_extension_config(self) -> None:
+    def test_no_moderation_or_bucket_extension_config(self) -> None:
         joined = "\n".join(self.code)
         self.assertNotIn("Moderation", joined)
         self.assertNotIn("wfLoadExtension( 'Bucket' )", joined)
-        self.assertNotIn("Abuse", joined)
+
+    def test_anti_abuse_extensions_load_once_inside_the_block(self) -> None:
+        block = _anti_abuse_block(self.prod)
+        for name in ANTI_ABUSE_LOADS:
+            with self.subTest(name=name):
+                line = f"wfLoadExtension( '{name}' );"
+                self.assertEqual(self.code.count(line), 1)
+                self.assertIn(line, block)
+
+    def test_anti_abuse_block_adds_no_grant(self) -> None:
+        block = _anti_abuse_block(self.prod)
+        self.assertEqual([line for line in block if "$wgGrantPermissions" in line], [])
+        self.assertEqual([line for line in block if re.search(r"\]\s*=\s*true;", line)], [])
+
+    def test_anti_abuse_defaults_are_local_and_safe(self) -> None:
+        block = _anti_abuse_block(self.prod)
+        self.assertIn("$wgAbuseFilterCentralDB = false;", block)
+        self.assertIn("$wgBlacklistSettings = [ 'spam' => [ 'files' => [] ] ];", block)
+        for line in block:
+            with self.subTest(line=line):
+                self.assertNotIn("http", line.lower())
+        actions = next(line for line in block if line.startswith("$wgAbuseFilterActions"))
+        for action in ("block", "blockautopromote", "rangeblock", "degroup"):
+            self.assertIn(f"'{action}' => false", actions)
+            self.assertNotRegex(actions, rf"'{action}' => true")
 
     def test_no_ip_literal_in_code(self) -> None:
         self.assertEqual(IP_LITERAL.findall("\n".join(self.code)), [])
