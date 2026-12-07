@@ -11,6 +11,40 @@ sys.path.insert(0, str(ROOT / "tools" / "ci"))
 
 from check_workflows import LOCAL_ONLY, problems  # noqa: E402
 
+# Minimal uptime-shaped workflow: schedule and manual triggers, the webhook secret, actions: read.
+UPTIME_FIXTURE = """name: uptime
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Alert
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOOK: ${{ secrets.UPTIME_ALERT_WEBHOOK }}
+        run: echo probe
+"""
+ON_BLOCK = """on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+"""
+SECRET_MSG = "uptime.yml: references secrets.UPTIME_ALERT_WEBHOOK, which this workflow may not use"
+TOKEN_MSG = ("uptime.yml: references secrets without a direct .NAME (indexed, spread or passed whole), "
+             "name each secret as secrets.NAME")
+KEY_MSG = ("uptime.yml: job probe passes secrets by key (secrets: inherit or a map), "
+           "name each secret as secrets.NAME")
+
 
 class WorkflowPolicy(unittest.TestCase):
     def mutate(self, name, old, new):
@@ -72,6 +106,133 @@ class WorkflowPolicy(unittest.TestCase):
         found = self.mutate("image.yml", "on:\n  workflow_dispatch:\n",
                             "on:\n  workflow_dispatch:\n  push:\n")
         self.assertEqual(len(found), 1, found)
+
+    # LR-26: uptime.yml alone may name UPTIME_ALERT_WEBHOOK (only on schedule or manual runs)
+    # and alone may hold actions: read. Every other workflow keeps the old rules.
+
+    def fixture_problems(self, text, name="uptime.yml"):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary)
+            (target / name).write_text(text, encoding="utf-8")
+            return problems(target)
+
+    def test_uptime_workflow_with_webhook_and_actions_read_passes(self):
+        self.assertEqual(self.fixture_problems(UPTIME_FIXTURE), [])
+
+    def test_uptime_webhook_in_another_workflow_is_rejected(self):
+        found = self.mutate("ci.yml", "        run: python -m pip install -r requirements-dev.txt",
+                            "        env:\n          HOOK: ${{ secrets.UPTIME_ALERT_WEBHOOK }}\n"
+                            "        run: python -m pip install -r requirements-dev.txt")
+        self.assertEqual(found, [
+            "ci.yml: references secrets.UPTIME_ALERT_WEBHOOK, which this workflow may not use"])
+
+    def test_uptime_webhook_with_pull_request_trigger_is_rejected(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace("on:\n", "on:\n  pull_request:\n", 1))
+        self.assertEqual(found, [
+            "uptime.yml: references secrets.UPTIME_ALERT_WEBHOOK, which this workflow may not use"])
+
+    def test_uptime_webhook_with_push_trigger_is_rejected(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace("on:\n", "on:\n  push:\n", 1))
+        self.assertEqual(found, [
+            "uptime.yml: references secrets.UPTIME_ALERT_WEBHOOK, which this workflow may not use"])
+
+    def test_actions_read_in_another_workflow_is_rejected(self):
+        found = self.mutate("ci.yml", "      contents: read\n    runs-on: ubuntu-latest",
+                            "      contents: read\n      actions: read\n    runs-on: ubuntu-latest")
+        self.assertEqual(found, [
+            "ci.yml: job test grants Actions access, only uptime.yml may"])
+
+    def test_secret_indexing_is_rejected_in_uptime(self):
+        text = UPTIME_FIXTURE.replace(
+            "${{ secrets.UPTIME_ALERT_WEBHOOK }}", "${{ secrets['UPTIME_ALERT_WEBHOOK'] }}")
+        self.assertEqual(self.fixture_problems(text), [TOKEN_MSG])
+
+    def test_secret_indexing_is_rejected_in_another_workflow(self):
+        found = self.mutate("ci.yml", "        run: python -m pip install -r requirements-dev.txt",
+                            "        env:\n          X: ${{ secrets[format('GITHUB_%s', 'TOKEN')] }}\n"
+                            "        run: python -m pip install -r requirements-dev.txt")
+        self.assertEqual(found, [TOKEN_MSG.replace("uptime.yml", "ci.yml")])
+
+    def test_tojson_of_secrets_is_rejected_in_uptime(self):
+        text = UPTIME_FIXTURE.replace("${{ secrets.UPTIME_ALERT_WEBHOOK }}", "${{ toJSON(secrets) }}")
+        self.assertEqual(self.fixture_problems(text), [TOKEN_MSG])
+
+    def test_spaced_secrets_dot_name_is_rejected_in_uptime(self):
+        text = UPTIME_FIXTURE.replace("${{ secrets.UPTIME_ALERT_WEBHOOK }}",
+                                      "${{ secrets . UPTIME_ALERT_WEBHOOK }}")
+        self.assertEqual(self.fixture_problems(text), [TOKEN_MSG])
+
+    def test_job_level_secrets_inherit_is_rejected_in_uptime(self):
+        text = UPTIME_FIXTURE.replace("    runs-on: ubuntu-latest\n",
+                                      "    runs-on: ubuntu-latest\n    secrets: inherit\n", 1)
+        self.assertEqual(self.fixture_problems(text), [
+            TOKEN_MSG, KEY_MSG])
+
+    def test_mixed_case_secrets_context_is_checked(self):
+        text = UPTIME_FIXTURE.replace("secrets.UPTIME_ALERT_WEBHOOK", "SECRETS.OTHER_NAME")
+        self.assertEqual(self.fixture_problems(text), [
+            "uptime.yml: references secrets.OTHER_NAME, which this workflow may not use"])
+
+    # LR-26 fix round: uptime.yml may hold only read scopes, and actions: read at most.
+
+    def test_uptime_actions_write_is_rejected(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace(
+            "      actions: read\n", "      actions: write\n", 1))
+        self.assertEqual(found, ["uptime.yml: job probe sets actions: write, uptime.yml may only read"])
+
+    def test_uptime_contents_write_is_rejected(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace(
+            "      contents: read\n", "      contents: write\n", 1))
+        self.assertEqual(found, ["uptime.yml: job probe sets contents: write, uptime.yml may only read"])
+
+    def test_uptime_read_all_is_rejected(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace(
+            "    permissions:\n      actions: read\n      contents: read\n", "    permissions: read-all\n", 1))
+        self.assertEqual(found, ["uptime.yml: job probe is read-all, uptime.yml may only grant read scopes"])
+
+    def test_uptime_write_all_is_rejected(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace(
+            "    permissions:\n      actions: read\n      contents: read\n", "    permissions: write-all\n", 1))
+        self.assertIn("uptime.yml: job probe is write-all, uptime.yml may only grant read scopes", found)
+
+    def test_uptime_top_level_read_all_is_rejected(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace("permissions: {}\n", "permissions: read-all\n", 1))
+        self.assertEqual(found, ["uptime.yml: top level is read-all, uptime.yml may only grant read scopes"])
+
+    def test_read_all_in_another_workflow_is_rejected(self):
+        found = self.mutate("ci.yml", "permissions: {}\n", "permissions: read-all\n")
+        self.assertEqual(found, ["ci.yml: top level grants Actions access, only uptime.yml may"])
+
+    # LR-26 fix round: the webhook secret is allowed only under these trigger forms (and no others).
+
+    def test_uptime_trigger_forms_that_are_schedule_or_dispatch_pass(self):
+        forms = {
+            "string": "on: schedule\n",
+            "list": "on: [schedule, workflow_dispatch]\n",
+            "quoted key": '"on":\n  schedule:\n    - cron: "*/5 * * * *"\n  workflow_dispatch:\n',
+            "boolean key": 'true:\n  schedule:\n    - cron: "*/5 * * * *"\n  workflow_dispatch:\n',
+        }
+        for form, block in forms.items():
+            with self.subTest(form=form):
+                self.assertEqual(self.fixture_problems(UPTIME_FIXTURE.replace(ON_BLOCK, block)), [])
+
+    def test_uptime_trigger_forms_with_other_events_are_rejected(self):
+        forms = {
+            "list with push": "on: [schedule, push]\n",
+            "boolean key with workflow_run": 'true:\n  workflow_run:\n    workflows: ["ci"]\n    types: [completed]\n',
+            "mapping with workflow_call": "on:\n  schedule:\n    - cron: \"*/5 * * * *\"\n  workflow_call:\n",
+        }
+        for form, block in forms.items():
+            with self.subTest(form=form):
+                found = self.fixture_problems(UPTIME_FIXTURE.replace(ON_BLOCK, block))
+                self.assertEqual(found, [SECRET_MSG])
+
+    def test_uptime_secret_is_rejected_under_other_file_names(self):
+        for name in ("uptime.yaml", "Uptime.yml"):
+            with self.subTest(name=name):
+                self.assertEqual(self.fixture_problems(UPTIME_FIXTURE, name=name), [
+                    f"{name}: job probe grants Actions access, only uptime.yml may",
+                    f"{name}: references secrets.UPTIME_ALERT_WEBHOOK, which this workflow may not use"])
 
     # WB-19a: the local-only waiver flags are never allowed in a workflow file.
 
@@ -168,6 +329,46 @@ class WorkflowPolicy(unittest.TestCase):
                             "    needs: publish\n    permissions:\n      contents: write\n      packages: write\n")
         self.assertEqual(found, [
             "release.yml: job promote combines packages: write with contents: write"])
+
+    # LR-26 fix round: the parsed YAML values are scanned too, and escapes in a double-quoted
+    # expression are refused. Each exact-list assertion fails if the parsed-value scan is removed.
+
+    ESCAPE_MSG = ("uptime.yml: a double-quoted expression uses a \\x, \\u or line-break escape, "
+                  "write it without escapes")
+    OTHER_MSG = "uptime.yml: references secrets.OTHER_NAME, which this workflow may not use"
+    HOOK_PLAIN = "HOOK: ${{ secrets.UPTIME_ALERT_WEBHOOK }}"
+
+    def hook_fixture(self, value):
+        return UPTIME_FIXTURE.replace(self.HOOK_PLAIN, "HOOK: " + value, 1)
+
+    def test_escaped_secrets_word_in_double_quotes_is_rejected(self):
+        # \x73 decodes to "s": the raw text holds no "secrets." but the parsed value does.
+        found = self.fixture_problems(self.hook_fixture(r'"${{ \x73ecrets.OTHER_NAME }}"'))
+        self.assertEqual(found, [self.OTHER_MSG, self.ESCAPE_MSG])
+
+    def test_line_folded_secrets_word_in_double_quotes_is_rejected(self):
+        # A backslash before a line break joins "sec" and "rets" once the YAML is parsed.
+        value = '"${{ sec\\\n            rets.OTHER_NAME }}"'
+        found = self.fixture_problems(self.hook_fixture(value))
+        self.assertEqual(found, [self.OTHER_MSG, self.ESCAPE_MSG])
+
+    def test_escaped_tojson_of_secrets_is_rejected(self):
+        found = self.fixture_problems(self.hook_fixture(r'"${{ toJSON(\x73ecrets) }}"'))
+        self.assertEqual(found, [TOKEN_MSG, self.ESCAPE_MSG])
+
+    def test_unicode_escaped_secrets_word_is_rejected(self):
+        escaped = '"${{ ' + chr(92) + 'u0073ecrets.OTHER_NAME }}"'
+        found = self.fixture_problems(self.hook_fixture(escaped))
+        self.assertEqual(found, [self.OTHER_MSG, self.ESCAPE_MSG])
+
+    def test_escape_outside_an_expression_is_allowed(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace("name: uptime\n", 'name: "up\\x74ime"\n', 1))
+        self.assertEqual(found, [])
+
+    def test_secret_named_in_raw_and_parsed_text_is_reported_once(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace(
+            "HOOK: ${{ secrets.UPTIME_ALERT_WEBHOOK }}", "HOOK: ${{ secrets.OTHER_NAME }}", 1))
+        self.assertEqual(found, [self.OTHER_MSG])
 
 
 if __name__ == "__main__":
