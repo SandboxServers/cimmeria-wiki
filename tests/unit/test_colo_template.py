@@ -246,7 +246,7 @@ class ColoTemplateTest(unittest.TestCase):
 
     def test_t12_web_and_files_join_public_and_db_joins_wiki_only(self) -> None:
         # The host proxy is on the host network and cannot join a docker network, so no network is external.
-        # wiki is internal, and Docker does not publish ports on an internal network, so files needs public.
+        # files joins public only: it publishes its port there and must not reach db, so it is not on wiki.
         networks = self.colo["networks"]
         self.assertEqual(sorted(networks), ["public", "wiki"])
         for name, net in networks.items():
@@ -255,7 +255,7 @@ class ColoTemplateTest(unittest.TestCase):
         self.assertIs(networks["wiki"].get("internal"), True)
         self.assertIsNone(networks["public"].get("internal"))
         self.assertEqual(sorted(self.colo["services"]["web"]["networks"]), ["public", "wiki"])
-        self.assertEqual(sorted(self.colo["services"]["files"]["networks"]), ["public", "wiki"])
+        self.assertEqual(sorted(self.colo["services"]["files"]["networks"]), ["public"])
         self.assertEqual(sorted(self.colo["services"]["db"]["networks"]), ["wiki"])
         self.assertNotIn("edge", self.colo_text)
 

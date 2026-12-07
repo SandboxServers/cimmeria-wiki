@@ -71,9 +71,8 @@ services:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - images:/var/www/html/images:ro
     # Published port: loopback, read by the host proxy for /images/ only. Container port 80 is nginx.conf's listen port.
-    # files also joins public: Docker does not publish ports on an internal network, and wiki is internal.
+    # files joins public only, where its port is published. It must not reach db, so it is not on wiki.
     networks:
-      - wiki
       - public
     ports:
       - "127.0.0.1:${CIMWIKI_FILES_PORT:?set CIMWIKI_FILES_PORT to the loopback port the public proxy forwards /images/ to}:80"
