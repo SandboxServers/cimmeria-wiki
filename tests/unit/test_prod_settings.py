@@ -110,9 +110,17 @@ def _array_problems(code: list[str]) -> list[str]:
     return out
 
 
+# MediaWiki right names are long hyphenated words, not secrets. Listed by name so the token check stays strict.
+RIGHT_NAME_LITERALS = frozenset({"abusefilter-blocked-external-domains-log"})
+
+
 def _literal_problems(code: list[str]) -> list[str]:
     """K1: a string literal shaped like a hex key or a long token."""
-    return [lit for lit in _literals("\n".join(code)) if HEX_SHAPE.search(lit) or TOKEN_SHAPE.search(lit)]
+    return [
+        lit
+        for lit in _literals("\n".join(code))
+        if lit not in RIGHT_NAME_LITERALS and (HEX_SHAPE.search(lit) or TOKEN_SHAPE.search(lit))
+    ]
 
 
 def _load_problems(text: str) -> list[str]:
@@ -178,6 +186,15 @@ def _revoke_problems(code: list[str]) -> list[str]:
 
 
 ANTI_ABUSE_LOADS = ("AbuseFilter", "SpamBlacklist", "TitleBlacklist", "Nuke")
+# Rights the loaded extensions give '*' or 'user' that expose filter or spam-hit logs. Each must end false.
+READER_REVOKES = [
+    ("*", "abusefilter-view"),
+    ("*", "abusefilter-log"),
+    ("user", "abusefilter-view"),
+    ("user", "abusefilter-log"),
+    ("user", "abusefilter-blocked-external-domains-log"),
+    ("user", "spamblacklistlog"),
+]
 ANTI_ABUSE_BEGIN = "// LR-13 anti-abuse begin"
 ANTI_ABUSE_END = "// LR-13 anti-abuse end"
 
@@ -255,6 +272,29 @@ class ProdSettingsStatic(unittest.TestCase):
         block = _anti_abuse_block(self.prod)
         self.assertEqual([line for line in block if "$wgGrantPermissions" in line], [])
         self.assertEqual([line for line in block if re.search(r"\]\s*=\s*true;", line)], [])
+
+    def test_readers_hold_no_filter_or_log_right_after_the_loads(self) -> None:
+        state, problems = _group_state(self.code)
+        self.assertEqual(problems, [])
+        for pair in READER_REVOKES:
+            with self.subTest(pair=pair):
+                self.assertIs(state.get(pair), False)
+        # Every revoke sits inside the anti-abuse block, after the last load in file order.
+        block = _anti_abuse_block(self.prod)
+        last_load = max(self.code.index(f"wfLoadExtension( '{name}' );") for name in ANTI_ABUSE_LOADS)
+        for pair in READER_REVOKES:
+            line = f"$wgGroupPermissions['{pair[0]}']['{pair[1]}'] = false;"
+            with self.subTest(line=line):
+                self.assertIn(line, block)
+                self.assertGreater(self.code.index(line), last_load)
+
+    def test_planted_reader_true_after_the_revokes_is_seen_as_true(self) -> None:
+        # The file-order model must report a later true as the final value, so the test above goes red.
+        for pair in READER_REVOKES:
+            line = f"$wgGroupPermissions['{pair[0]}']['{pair[1]}'] = true;"
+            with self.subTest(line=line):
+                state, _ = _group_state(_code_lines(self.prod + line + "\n"))
+                self.assertIs(state.get(pair), True)
 
     def test_anti_abuse_defaults_are_local_and_safe(self) -> None:
         block = _anti_abuse_block(self.prod)

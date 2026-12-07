@@ -205,6 +205,15 @@ $wgAbuseFilterActions = [ 'throttle' => false, 'warn' => true, 'disallow' => tru
 // This version of SpamBlacklist reads $wgBlacklistSettings['spam']['files'], not $wgSpamBlacklistFiles. Empty means no remote list.
 $wgTitleBlacklistSources = [ [ 'type' => 'localpage', 'src' => 'MediaWiki:Titleblacklist' ] ];
 $wgBlacklistSettings = [ 'spam' => [ 'files' => [] ] ];
+// Readers get no filter or log rights. Anonymous ('*') and logged-in ('user') users must not see filter patterns or logs.
+// The extensions give '*' abusefilter-view and abusefilter-log. 'user' also gets the blocked-domain log and the spam-hit log.
+// Sysop keeps the extension defaults. These revokes run after the loads above, so they hold in file order.
+$wgGroupPermissions['*']['abusefilter-view'] = false;
+$wgGroupPermissions['*']['abusefilter-log'] = false;
+$wgGroupPermissions['user']['abusefilter-view'] = false;
+$wgGroupPermissions['user']['abusefilter-log'] = false;
+$wgGroupPermissions['user']['abusefilter-blocked-external-domains-log'] = false;
+$wgGroupPermissions['user']['spamblacklistlog'] = false;
 // LR-13 anti-abuse end
 
 ## Skin: Vector is an interim load, as in the P0 base file.
