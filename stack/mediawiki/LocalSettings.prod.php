@@ -190,6 +190,54 @@ $wgCimWikiFence = [
 wfLoadExtension( 'Scribunto' );
 wfLoadExtension( 'CimWikiGuard' );
 
+## Anti-abuse (LR-13). The extensions are bundled in the pinned image (versions.lock.json, bundled_extensions).
+## This block loads them and sets safe defaults. It adds no grant except skipcaptcha for named groups, inside the captcha block. Readers get no filter or log rights (see below).
+// LR-13 anti-abuse begin
+wfLoadExtension( 'AbuseFilter' );
+wfLoadExtension( 'SpamBlacklist' );
+wfLoadExtension( 'TitleBlacklist' );
+wfLoadExtension( 'Nuke' );
+// CAPTCHA (ConfirmEdit with QuestyCaptcha). The question and answer are secret-store values, read only here.
+// Both must be non-empty. When either is unset, ConfirmEdit is not loaded and no captcha runs. Account opening
+// stays blocked until both are set and [include:client-ip] lands (createaccount stays false above).
+$cimwikiCaptchaQuestion = (string)getenv( 'CIMWIKI_CAPTCHA_QUESTION' );
+$cimwikiCaptchaAnswer = (string)getenv( 'CIMWIKI_CAPTCHA_ANSWER' );
+if ( $cimwikiCaptchaQuestion !== '' && $cimwikiCaptchaAnswer !== '' ) {
+	wfLoadExtension( 'ConfirmEdit' );
+	wfLoadExtension( 'ConfirmEdit/QuestyCaptcha' );
+	// Format from includes/QuestyCaptcha/QuestyCaptcha.php in the pinned image: a list of question and answer pairs.
+	$wgCaptchaClass = 'QuestyCaptcha';
+	$wgCaptchaQuestions = [ [ 'question' => $cimwikiCaptchaQuestion, 'answer' => $cimwikiCaptchaAnswer ] ];
+	// Trigger keys as in the ConfirmEdit README of the pinned image. Edits, creates, account creation and failed logins get the captcha.
+	$wgCaptchaTriggers = [ 'edit' => true, 'create' => true, 'sendemail' => false, 'addurl' => true, 'createaccount' => true, 'badlogin' => true ];
+	// skipcaptcha is not a reader right and gives anonymous or ordinary users nothing. These automation and staff
+	// groups skip the captcha on web and API edits. '*' and 'user' never get it. Set here, inside the captcha block only.
+	$wgGroupPermissions['sync-bot']['skipcaptcha'] = true;
+	$wgGroupPermissions['import-bot']['skipcaptcha'] = true;
+	$wgGroupPermissions['feedback-bot']['skipcaptcha'] = true;
+	$wgGroupPermissions['ai-agent']['skipcaptcha'] = true;
+	$wgGroupPermissions['moderator']['skipcaptcha'] = true;
+	$wgGroupPermissions['trusted']['skipcaptcha'] = true;
+}
+// No central filter database: no filter set is fetched from another wiki.
+$wgAbuseFilterCentralDB = false;
+// Safe actions only: warn, disallow and tag. Block, block-autopromote, range block, degroup and throttle stay off.
+$wgAbuseFilterActions = [ 'throttle' => false, 'warn' => true, 'disallow' => true, 'blockautopromote' => false, 'block' => false, 'rangeblock' => false, 'degroup' => false, 'tag' => true ];
+// Local lists only: the on-wiki MediaWiki page. No remote URL is fetched.
+// This version of SpamBlacklist reads $wgBlacklistSettings['spam']['files'], not $wgSpamBlacklistFiles. Empty means no remote list.
+$wgTitleBlacklistSources = [ [ 'type' => 'localpage', 'src' => 'MediaWiki:Titleblacklist' ] ];
+$wgBlacklistSettings = [ 'spam' => [ 'files' => [] ] ];
+// Readers get no filter or log rights. Anonymous ('*') and logged-in ('user') users must not see filter patterns or logs.
+// The extensions give '*' abusefilter-view and abusefilter-log. 'user' also gets the blocked-domain log and the spam-hit log.
+// Sysop keeps the extension defaults. These revokes run after the loads above, so they hold in file order.
+$wgGroupPermissions['*']['abusefilter-view'] = false;
+$wgGroupPermissions['*']['abusefilter-log'] = false;
+$wgGroupPermissions['user']['abusefilter-view'] = false;
+$wgGroupPermissions['user']['abusefilter-log'] = false;
+$wgGroupPermissions['user']['abusefilter-blocked-external-domains-log'] = false;
+$wgGroupPermissions['user']['spamblacklistlog'] = false;
+// LR-13 anti-abuse end
+
 ## Skin: Vector is an interim load, as in the P0 base file.
 wfLoadSkin( 'Vector' );
 $wgDefaultSkin = 'vector-2022';
@@ -197,7 +245,6 @@ $wgDefaultSkin = 'vector-2022';
 ## INCLUDE POINTS for later packets. Each one is a marker comment only and sets nothing yet.
 ## A packet that fills one in keeps every secret in getenv( 'CIMWIKI_...' ) and passes the LR-03 static test.
 ## [include:moderation]      moderation extension: load and its settings go here.
-## [include:anti-abuse]      anti-abuse settings go here.
 ## [include:rate-limits]     wiki-side rate limits go here. The defaults apply until then.
 ## [include:client-ip]       trusted proxy and real client IP settings go here.
 

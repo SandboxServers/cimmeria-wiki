@@ -19,7 +19,11 @@
     }
   },
   "bundled_extensions": {
-    "AbuseFilter": false,
-    "Scribunto": true
+    "AbuseFilter": true,
+    "ConfirmEdit": true,
+    "Nuke": true,
+    "Scribunto": true,
+    "SpamBlacklist": true,
+    "TitleBlacklist": true
   }
 }

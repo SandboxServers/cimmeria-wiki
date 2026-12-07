@@ -323,6 +323,14 @@ class ColoTemplateTest(unittest.TestCase):
         self.assertIn("## Health and logs", self.readme_text)
         self.assertIn("/etc/logrotate.d/cimwiki", self.readme_text)
 
+    def test_t18_captcha_names_pass_through_with_empty_default(self) -> None:
+        # Optional names (LR-13): an empty default keeps the captcha off. They are not :? required references.
+        web_env = self.colo["services"]["web"]["environment"]
+        for key in ("CIMWIKI_CAPTCHA_QUESTION", "CIMWIKI_CAPTCHA_ANSWER"):
+            with self.subTest(key=key):
+                self.assertEqual(web_env.get(key), "${" + key + ":-}")
+                self.assertRegex(self.env_text, rf"(?m)^{key}=$")
+
 
 if __name__ == "__main__":
     unittest.main()

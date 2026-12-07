@@ -110,9 +110,17 @@ def _array_problems(code: list[str]) -> list[str]:
     return out
 
 
+# MediaWiki right names are long hyphenated words, not secrets. Listed by name so the token check stays strict.
+RIGHT_NAME_LITERALS = frozenset({"abusefilter-blocked-external-domains-log"})
+
+
 def _literal_problems(code: list[str]) -> list[str]:
     """K1: a string literal shaped like a hex key or a long token."""
-    return [lit for lit in _literals("\n".join(code)) if HEX_SHAPE.search(lit) or TOKEN_SHAPE.search(lit)]
+    return [
+        lit
+        for lit in _literals("\n".join(code))
+        if lit not in RIGHT_NAME_LITERALS and (HEX_SHAPE.search(lit) or TOKEN_SHAPE.search(lit))
+    ]
 
 
 def _load_problems(text: str) -> list[str]:
@@ -224,11 +232,10 @@ class ProdSettingsStatic(unittest.TestCase):
         self.assertNotIn("$wgCimWikiProbeSchema", joined)
         self.assertNotIn("$wgRateLimits", joined)
 
-    def test_no_moderation_or_abuse_extension_config(self) -> None:
+    def test_no_moderation_or_bucket_extension_config(self) -> None:
         joined = "\n".join(self.code)
         self.assertNotIn("Moderation", joined)
         self.assertNotIn("wfLoadExtension( 'Bucket' )", joined)
-        self.assertNotIn("Abuse", joined)
 
     def test_no_ip_literal_in_code(self) -> None:
         self.assertEqual(IP_LITERAL.findall("\n".join(self.code)), [])
