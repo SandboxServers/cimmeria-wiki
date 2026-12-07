@@ -37,6 +37,27 @@ TOKEN_SHAPE = re.compile(r"[A-Za-z0-9+/_-]{32,}={0,2}")
 IP_LITERAL = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
 INLINE_SECRET_VALUE = re.compile(r"(?i)(secret|password|passwd|api[_-]?key|token)['\"]?\s*(=>|[:=])\s*['\"][^'\"\s]{12,}")
 
+# LR-03 fix: anonymous and logged-in readers get no write, upload or account rights.
+# Later packets open accounts and uploads in their own settings. Each line is pinned.
+CONTAINMENT_LINES = [
+    "$wgGroupPermissions['*']['edit'] = false;",
+    "$wgGroupPermissions['*']['createpage'] = false;",
+    "$wgGroupPermissions['*']['createtalk'] = false;",
+    "$wgGroupPermissions['*']['upload'] = false;",
+    "$wgGroupPermissions['*']['writeapi'] = false;",
+    "$wgGroupPermissions['*']['createaccount'] = false;",
+    "$wgGroupPermissions['user']['upload'] = false;",
+    "$wgGroupPermissions['user']['reupload'] = false;",
+    "$wgGroupPermissions['user']['reupload-shared'] = false;",
+    "$wgGroupPermissions['user']['createaccount'] = false;",
+]
+READER_FLAG_LINES = [
+    "$wgShowExceptionDetails = false;",
+    "$wgDevelopmentWarnings = false;",
+    "$wgAllowUserCss = false;",
+    "$wgAllowUserJs = false;",
+]
+
 
 def _code_lines(text: str) -> list[str]:
     """Lines that are code, not comment. Every comment in the prod file starts its line."""
@@ -117,6 +138,29 @@ class ProdSettingsStatic(unittest.TestCase):
         self.assertIn("$wgShowVersionInHTTPHeader = false;", self.prod)
         self.assertIn("$wgForceHTTPS = true;", self.prod)
         self.assertIn("'X-Powered-By'", self.prod)
+
+    def test_containment_closes_anonymous_and_user_write_rights(self) -> None:
+        # Each line is pinned on its own: removing any one of them fails its subtest.
+        code = [line.strip() for line in self.code]
+        for line in CONTAINMENT_LINES:
+            with self.subTest(line=line):
+                self.assertIn(line, code)
+
+    def test_explicit_reader_safety_flags(self) -> None:
+        code = [line.strip() for line in self.code]
+        for line in READER_FLAG_LINES:
+            with self.subTest(line=line):
+                self.assertIn(line, code)
+
+    def test_sitename_and_project_namespace_follow_d14(self) -> None:
+        code = [line.strip() for line in self.code]
+        self.assertIn("$wgSitename = 'Cimmeria Wiki';", code)
+        self.assertIn("$wgMetaNamespace = 'Project';", code)
+        self.assertNotIn("Stargate Worlds Wiki", "\n".join(self.code))
+
+    def test_forcehttps_proxy_requirements_are_documented(self) -> None:
+        self.assertIn("X-Forwarded-Proto: https", self.prod)
+        self.assertIn("redirect loop", self.prod)
 
     def test_file_is_lf_and_under_500_lines(self) -> None:
         raw = PROD.read_bytes()

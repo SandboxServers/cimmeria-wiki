@@ -21,17 +21,28 @@ if ( strpos( (string)getenv( 'CIMWIKI_SERVER' ), 'https://' ) !== 0 ) {
 }
 
 ## Site and database
-$wgSitename = 'Stargate Worlds Wiki';
-$wgMetaNamespace = 'CimWiki';
+// Owner decision D14: the site is "Cimmeria Wiki", and its project namespace is "Project".
+$wgSitename = 'Cimmeria Wiki';
+$wgMetaNamespace = 'Project';
 $wgServer = getenv( 'CIMWIKI_SERVER' );
 $wgScriptPath = '';
 // Pretty URLs: the public proxy rewrites non-file paths to /index.php, so articles resolve at /Page_Name.
 $wgArticlePath = '/$1';
 $wgLanguageCode = 'en';
-// TLS ends at the public proxy, which sends X-Forwarded-Proto. Plain HTTP is redirected to HTTPS.
+// TLS ends at the public proxy. $wgForceHTTPS = true needs two things: the proxy must send
+// X-Forwarded-Proto: https on every request, and CIMWIKI_SERVER must be an https:// URL (checked above).
+// Caveat: if the proxy does not send X-Forwarded-Proto, MediaWiki sees plain HTTP, redirects to
+// CIMWIKI_SERVER, and the request comes back through the proxy: a redirect loop. The live Caddy site
+// already sends X-Forwarded-Proto https.
 $wgForceHTTPS = true;
 // Do not announce the software version in response headers, and remove the PHP header.
 $wgShowVersionInHTTPHeader = false;
+// Readers get no stack traces and no development warnings.
+$wgShowExceptionDetails = false;
+$wgDevelopmentWarnings = false;
+// Readers cannot add site-wide CSS or JavaScript through user pages.
+$wgAllowUserCss = false;
+$wgAllowUserJs = false;
 if ( function_exists( 'header_remove' ) ) {
 	header_remove( 'X-Powered-By' );
 }
@@ -91,6 +102,20 @@ $wgNamespaceProtection[3016] = [ 'editagentpages' ];
 $wgNamespaceProtection[3018] = [ 'editsync' ];
 $wgNamespaceProtection[3022] = [ 'editrecord' ];
 $wgNamespaceProtection[3024] = [ 'editreview' ];
+
+## Containment (LR-03 fix). Anonymous and logged-in readers get no write, upload or account rights here.
+## Later packets (moderation/accounts, LR-11 onward) open accounts and uploads deliberately, in their own settings and tests.
+## Opening accounts is blocked until [include:client-ip] lands: createaccount stays false until then.
+$wgGroupPermissions['*']['edit'] = false;
+$wgGroupPermissions['*']['createpage'] = false;
+$wgGroupPermissions['*']['createtalk'] = false;
+$wgGroupPermissions['*']['upload'] = false;
+$wgGroupPermissions['*']['writeapi'] = false;
+$wgGroupPermissions['*']['createaccount'] = false;
+$wgGroupPermissions['user']['upload'] = false;
+$wgGroupPermissions['user']['reupload'] = false;
+$wgGroupPermissions['user']['reupload-shared'] = false;
+$wgGroupPermissions['user']['createaccount'] = false;
 
 ## Groups. Autoconfirmed uses the MediaWiki default promotion; no extra group feeds it.
 $wgGroupPermissions['trusted']['upload'] = true;
