@@ -15,6 +15,8 @@ $wgSitename = 'CimWiki P0';
 $wgMetaNamespace = 'CimWiki';
 $wgServer = getenv( 'CIMWIKI_SERVER' ) ?: 'http://127.0.0.1';
 $wgScriptPath = '';
+// Pretty URLs: the public proxy rewrites non-file paths to /index.php, so articles resolve at /Page_Name.
+$wgArticlePath = '/$1';
 $wgLanguageCode = 'en';
 $wgSecretKey = getenv( 'CIMWIKI_SECRET_KEY' ) ?: '';
 $wgDBtype = 'mysql';
