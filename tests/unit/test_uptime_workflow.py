@@ -1,5 +1,8 @@
 """Static checks on .github/workflows/uptime.yml (LR-26): schedule, secret scope, curl hygiene, no literal hosts."""
+import json
 import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -7,6 +10,26 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "uptime.yml"
+JQ_CANDIDATES = (
+    r"C:\Program Files\Git\usr\bin\jq.exe",
+    r"C:\Program Files\Git\mingw64\bin\jq.exe",
+    str(ROOT / "tools" / "bin" / "jq.exe"),
+)
+
+
+def find_jq():
+    """Return a jq executable: the PATH entry, else a known Windows location, else None."""
+    found = shutil.which("jq")
+    if found:
+        return found
+    for candidate in JQ_CANDIDATES:
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+JQ = find_jq()
+JQ_REASON = "jq is not on PATH or in a known location; install jq to run the transition tests"
 URL_LITERAL = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 IP_LITERAL = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
 ALERT_IF = "steps.probe.outputs.failed == 'true'"
@@ -135,6 +158,88 @@ class UptimeWorkflow(unittest.TestCase):
         # Naming the variable in a message is fine; printing its value is not.
         self.assertNotRegex(self.text, r"echo[^\n]*\$\{?UPTIME_ALERT_WEBHOOK")
         self.assertNotRegex(self.text, r"echo[^\n]*secrets\.UPTIME_ALERT_WEBHOOK")
+
+
+PICK_RE = re.compile(r"jq -r --argjson current \"\$RUN_ID\" '([^']*)'")
+STATE_RE = re.compile(r"jq -r '(\[\.jobs\[\][^']*)'")
+
+
+def run_list(*pairs):
+    """Canned `gh run list` output: (databaseId, conclusion) pairs, newest first."""
+    return json.dumps([{"databaseId": run, "conclusion": conclusion} for run, conclusion in pairs])
+
+
+def run_view(config, probe, fail_step, job_name="probe"):
+    """Canned `gh run view --json jobs` output; each argument is a step conclusion or None (no step)."""
+    steps = []
+    for name, conclusion in (("Check configuration", config), ("Probe the wiki", probe),
+                             ("Fail the job when the wiki is down", fail_step)):
+        if conclusion is not None:
+            steps.append({"name": name, "conclusion": conclusion})
+    return json.dumps({"jobs": [{"name": job_name, "steps": steps}]})
+
+
+@unittest.skipUnless(JQ, JQ_REASON)
+class UptimeTransition(unittest.TestCase):
+    """Runs the jq programs embedded in uptime.yml, so a reversed decision fails here."""
+
+    @classmethod
+    def setUpClass(cls):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        cls.pick_program = PICK_RE.search(text).group(1)
+        cls.state_program = STATE_RE.search(text).group(1)
+
+    def jq(self, program, stdin, *args):
+        result = subprocess.run([JQ, "-r", *args, program], input=stdin, capture_output=True,
+                                text=True, check=True)
+        return result.stdout.strip()
+
+    def previous(self, runs, current="100"):
+        return self.jq(self.pick_program, runs, "--argjson", "current", current)
+
+    def state(self, view):
+        return self.jq(self.state_program, view)
+
+    def test_previous_probe_failed_is_down(self):
+        view = run_view(config="success", probe="failure", fail_step="failure")
+        self.assertEqual(self.state(view), "down")
+
+    def test_previous_check_configuration_failed_is_not_down(self):
+        # WIKI_BASE_URL unset: the probe never ran, and the first real outage after it must still alert.
+        view = run_view(config="failure", probe=None, fail_step="failure")
+        self.assertEqual(self.state(view), "up")
+
+    def test_previous_probe_passed_is_not_down(self):
+        view = run_view(config="success", probe="success", fail_step=None)
+        self.assertEqual(self.state(view), "up")
+
+    def test_no_probe_job_is_not_down(self):
+        view = run_view(config="success", probe="failure", fail_step="failure", job_name="other")
+        self.assertEqual(self.state(view), "up")
+
+    def test_empty_run_list_is_none(self):
+        self.assertEqual(self.previous("[]"), "none")
+
+    def test_current_run_is_excluded(self):
+        self.assertEqual(self.previous(run_list((100, ""), (99, "failure"))), "99")
+
+    def test_cancelled_previous_run_is_skipped(self):
+        self.assertEqual(self.previous(run_list((101, "cancelled"), (99, "success"))), "99")
+
+    def test_skipped_previous_run_is_skipped(self):
+        self.assertEqual(self.previous(run_list((101, "skipped"), (99, "failure"))), "99")
+
+    def test_newest_eligible_run_is_chosen(self):
+        self.assertEqual(self.previous(run_list((99, "success"), (98, "failure"))), "99")
+
+    def test_only_ineligible_runs_gives_none(self):
+        self.assertEqual(self.previous(run_list((100, ""), (99, "cancelled"))), "none")
+
+    def test_failed_previous_run_decides_down_end_to_end(self):
+        runs = run_list((100, ""), (99, "failure"))
+        picked = self.previous(runs)
+        self.assertEqual(picked, "99")
+        self.assertEqual(self.state(run_view("success", "failure", "failure")), "down")
 
 
 if __name__ == "__main__":

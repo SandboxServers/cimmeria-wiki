@@ -93,19 +93,23 @@ jobs:
           UPTIME_ALERT_WEBHOOK: ${{ secrets.UPTIME_ALERT_WEBHOOK }}
         run: |
           set -o pipefail
-          # Newest completed scheduled run other than this one. An API failure leaves it empty.
-          prev_run=$(gh run list --workflow uptime.yml --event schedule --status completed --limit 5 \
-            --json databaseId \
-            | jq -r --argjson current "$RUN_ID" '[.[] | select(.databaseId != $current)][0].databaseId // empty') \
-            || prev_run=""
+          # Newest completed scheduled run other than this one, skipping cancelled and skipped runs.
+          # An API failure leaves the list empty, which means there is no previous run ("none").
+          runs=$(gh run list --workflow uptime.yml --event schedule --status completed --limit 5 \
+            --json databaseId,conclusion) || runs='[]'
+          prev_run=$(printf '%s' "$runs" \
+            | jq -r --argjson current "$RUN_ID" '[.[] | select(.databaseId != $current)
+                | select(.conclusion != "cancelled" and .conclusion != "skipped")][0].databaseId // "none"') \
+            || prev_run=none
           previous=none
-          if [ -n "$prev_run" ]; then
-            # "down" only when that run's probe step failed and its configuration check passed.
+          if [ "$prev_run" != none ]; then
+            # "down" only when that run's probe step failed and its configuration check passed;
+            # "up" is any other finished probe, including a run with no probe job.
             previous=$(gh run view "$prev_run" --json jobs \
               | jq -r '[.jobs[] | select(.name == "probe") | .steps[]] as $steps
                 | if (any($steps[]; .name == "Fail the job when the wiki is down" and .conclusion == "failure")
                       and (any($steps[]; .name == "Check configuration" and .conclusion == "failure") | not))
-                  then "down" else "not-down" end') \
+                  then "down" else "up" end') \
               || previous=none
           fi
           echo "previous scheduled probe: $previous"
@@ -117,6 +121,8 @@ jobs:
             echo "::warning::alert webhook secret is not set; no alert posted"
             exit 0
           fi
+          # A failed post is not retried. The next run sees this run's probe failed and stays quiet.
+          # Accepted: a lost alert is preferred to a second post for the same outage.
           payload=$(jq -n --arg text "SGW wiki uptime check failed ($FAILURES). Run: $RUN_URL" '{text: $text}')
           if curl --fail --silent --proto '=https' --max-time 20 --header 'Content-Type: application/json' \
             --data "$payload" "$UPTIME_ALERT_WEBHOOK" >/dev/null; then
