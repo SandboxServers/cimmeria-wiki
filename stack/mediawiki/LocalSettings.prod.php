@@ -19,6 +19,8 @@ foreach ( [ 'CIMWIKI_SERVER', 'CIMWIKI_SECRET_KEY', 'CIMWIKI_DB_PASSWORD' ] as $
 if ( strpos( (string)getenv( 'CIMWIKI_SERVER' ), 'https://' ) !== 0 ) {
 	throw new \RuntimeException( 'CIMWIKI_SERVER must be an https:// URL behind the public proxy.' );
 }
+// Cookies only over TLS. Do not rely on 'detect', which depends on X-Forwarded-Proto.
+$wgCookieSecure = true;
 
 ## Site and database
 // Owner decision D14: the site is "Cimmeria Wiki", and its project namespace is "Project".

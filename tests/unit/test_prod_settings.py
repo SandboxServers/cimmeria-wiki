@@ -71,6 +71,8 @@ CONTAINMENT_RIGHTS = [
     ("user", "createaccount"),
 ]
 GROUP_ASSIGN = re.compile(r"^\$wgGroupPermissions\[(.+?)\]\[(.+?)\]\s*=\s*(.*?);$")
+REVOKE_HEADER = re.compile(r"^\$wgRevokePermissions\['([^']+)'\]\s*=\s*\[$")
+OPEN_GROUPS = ("*", "user")
 LITERAL_KEY = re.compile(r"^'([^']*)'$")
 TRUE_FOR_OPEN_GROUP = re.compile(r"^\$wgGroupPermissions\['(\*|user)'\]\[[^\]]+\]\s*=\s*true;$")
 # Settings that can grant rights to '*' or 'user' by another route. This file must not set them.
@@ -134,6 +136,11 @@ def _group_state(code: list[str]) -> tuple[dict[tuple[str, str], bool], list[str
     problems: list[str] = []
     for line in code:
         stripped = line.strip()
+        if "$wgGroupPermissions" in stripped and not stripped.startswith("$wgGroupPermissions["):
+            # Fail closed: an occurrence not at the start of a code line (after another statement,
+            # or a whole-array reassignment) cannot be modelled here.
+            problems.append(line)
+            continue
         if not stripped.startswith("$wgGroupPermissions["):
             continue
         m = GROUP_ASSIGN.match(stripped)
@@ -154,13 +161,29 @@ def _group_state(code: list[str]) -> tuple[dict[tuple[str, str], bool], list[str
     return state, problems
 
 
+def _revoke_problems(code: list[str]) -> list[str]:
+    """Fail closed on $wgRevokePermissions: only a literal header for a closed group is allowed.
+
+    A loop, a computed key, a whole-array form, or any header for '*' or 'user' is a problem.
+    """
+    out = []
+    for line in code:
+        stripped = line.strip()
+        if "$wgRevokePermissions" not in stripped:
+            continue
+        m = REVOKE_HEADER.match(stripped)
+        if m is None or m.group(1) in OPEN_GROUPS:
+            out.append(line)
+    return out
+
+
 def _containment_failures(text: str) -> list[str]:
     """Everything that breaks containment in a settings text. An empty list means it holds."""
     code = _code_lines(text)
     state, problems = _group_state(code)
     out = [f"{g}:{r} does not end false" for g, r in CONTAINMENT_RIGHTS if state.get((g, r)) is not False]
     out += [f"true assigned: {line.strip()}" for line in code if TRUE_FOR_OPEN_GROUP.match(line.strip())]
-    out += [f"cannot model: {line.strip()}" for line in problems]
+    out += [f"cannot model: {line.strip()}" for line in problems + _revoke_problems(code)]
     joined = "\n".join(code)
     out += [f"group hook present: {hook}" for hook in GROUP_HOOKS if hook in joined]
     return out
@@ -245,6 +268,21 @@ class ProdSettingsStatic(unittest.TestCase):
         self.assertIn("X-Forwarded-Proto: https", self.prod)
         self.assertIn("http://localhost", self.prod)
         self.assertIn("HTTP 200", self.prod)
+
+    def test_cookie_secure_is_explicit_after_the_https_check(self) -> None:
+        # Cookies go over TLS only. The setting is explicit, not left to 'detect' (X-Forwarded-Proto).
+        code = [line.strip() for line in self.code]
+        self.assertEqual(code.count("$wgCookieSecure = true;"), 1)
+        self.assertNotIn("$wgCookieSecure = false;", code)
+        https_check = next(i for i, line in enumerate(code) if line.startswith("if ( strpos( (string)getenv( 'CIMWIKI_SERVER'"))
+        self.assertGreater(code.index("$wgCookieSecure = true;"), https_check)
+        self.assertIn("Do not rely on 'detect', which depends on X-Forwarded-Proto.", self.prod)
+
+    def test_readme_names_cookie_secure_and_states_the_proxy_header_as_a_requirement(self) -> None:
+        readme = README.read_text(encoding="utf-8")
+        self.assertIn("$wgCookieSecure", readme)
+        self.assertNotIn("live Caddy site", readme)
+        self.assertIn("requirement", readme)
 
     def test_file_is_lf_and_under_500_lines(self) -> None:
         raw = PROD.read_bytes()
@@ -350,6 +388,26 @@ class ContainmentPlantedFixtures(unittest.TestCase):
     def test_whole_group_array_goes_red(self) -> None:
         failures = _containment_failures(self.prod + "$wgGroupPermissions['*'] = [ 'edit' => true ];\n")
         self.assertTrue(any(f.startswith("cannot model:") for f in failures))
+
+    def test_group_permission_after_another_statement_goes_red(self) -> None:
+        line = "$cimwikiNote = 1; $wgGroupPermissions['user']['upload'] = true;"
+        failures = _containment_failures(self.prod + line + "\n")
+        self.assertIn(f"cannot model: {line}", failures)
+
+    def test_whole_group_permissions_reassignment_goes_red(self) -> None:
+        line = "$wgGroupPermissions = [ 'user' => [ 'upload' => true ] ];"
+        failures = _containment_failures(self.prod + line + "\n")
+        self.assertIn(f"cannot model: {line}", failures)
+
+    def test_revoke_loop_on_open_group_goes_red(self) -> None:
+        line = "foreach ( [ '*', 'user' ] as $cimwikiGroup ) { $wgRevokePermissions[$cimwikiGroup]['upload'] = true; }"
+        failures = _containment_failures(self.prod + line + "\n")
+        self.assertIn(f"cannot model: {line}", failures)
+
+    def test_revoke_header_for_user_goes_red(self) -> None:
+        line = "$wgRevokePermissions['user'] = [ 'upload' => true ];"
+        failures = _containment_failures(self.prod + line + "\n")
+        self.assertIn(f"cannot model: {line}", failures)
 
 
 class HostStubStatic(unittest.TestCase):
