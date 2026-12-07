@@ -129,7 +129,7 @@ function Invoke-TextCase([string]$Label, [string]$Relative, [string]$Text, [int]
 }
 $php = 'stack/mediawiki/Extra.php'
 Invoke-TextCase 'PHP define() secret assigned a hex literal' $php ("define('SECRET_KEY', '" + $secretHex + "');`n") 1
-Invoke-TextCase 'PHP secret subscript assigned a hex literal' $php ("`$wgFoo['secret'] = '" + $secretHex + "';`n") 1
+Invoke-TextCase 'PHP secret subscript assigned a hex literal' $php ("`$wgFoo[" + [char]39 + ('sec' + 'ret') + [char]39 + "] = '" + $secretHex + "';`n") 1
 Invoke-TextCase 'PHP OAuth private key assigned a hex literal' $php ('$wgOAuth2PrivateKey = ''' + $secretHex + ''';' + "`n") 1
 Invoke-TextCase 'PHP JWT key assigned a hex literal' $php ('$wgJwtKey = ''' + $secretHex + ''';' + "`n") 1
 Invoke-TextCase 'PHP secret concatenated with a literal' $php ('$wgSecretKey = ''abcd'' . ''' + $secretHex + ''';' + "`n") 1
@@ -281,6 +281,29 @@ Invoke-TextCase 'python password from a ${NAME} reference is not flagged' $py ($
 Invoke-TextCase 'python secret with a changeme placeholder is not flagged' $py ($sk + ': str = ' + $q + 'changeme-changeme-1' + $q + "`n") 0
 Invoke-TextCase 'python self password of one character is not flagged' $py ('self.' + $pk + ' = ' + $q + 'x' + $q + "`n") 0
 Invoke-TextCase 'powershell SecureString from a variable is not flagged' $ps ('$' + $sk + ' = ConvertTo-SecureString $CIM_SECRET -AsPlainText -Force' + "`n") 0
+# LR-03b fix S1, S2 and S4: subscript assignments, literal fallbacks of environment reads and tuples,
+# and Go short declarations. The value is a mixed-case run-time string of 15 characters; keys are joined at run time.
+$dq = [string][char]34
+$fbVal = 'Qz' + 'Vb7' + 'mLp' + 'Ks9Ty' + 'Ra'
+$dbKey = 'DB_' + 'PASSWORD'
+$apiKey = 'api_' + 'key'
+$hdrKey = 'x-api-' + 'key'
+Invoke-TextCase 'python subscript password literal is flagged' $py ('cfg[' + $q + $pk + $q + '] = ' + $q + $fbVal + $q + "`n") 1
+Invoke-TextCase 'python os.environ subscript literal is flagged' $py ('os.environ[' + $q + $dbKey + $q + '] = ' + $q + $fbVal + $q + "`n") 1
+Invoke-TextCase 'javascript headers x-api-key subscript literal is flagged' 'stack/app/client.js' ('headers[' + $q + $hdrKey + $q + '] = ' + $q + $fbVal + $q + ';' + "`n") 1
+Invoke-TextCase 'python subscript password from a variable is not flagged' $py ('cfg[' + $q + $pk + $q + '] = password_from_env' + "`n") 0
+Invoke-TextCase 'python subscript read from os.environ is not flagged' $py ('x = os.environ[' + $q + $dbKey + $q + ']' + "`n") 0
+Invoke-TextCase 'python os.environ.get fallback literal is flagged' $py ('os.environ.get(' + $q + $dbKey + $q + ', ' + $q + $fbVal + $q + ')' + "`n") 1
+Invoke-TextCase 'python os.getenv fallback literal is flagged' $py ('os.getenv(' + $q + $dbKey + $q + ', ' + $q + $fbVal + $q + ')' + "`n") 1
+Invoke-TextCase 'javascript process.env fallback literal is flagged' 'stack/app/client.js' ('const v = process.env.' + $dbKey + ' || ' + $q + $fbVal + $q + ';' + "`n") 1
+Invoke-TextCase 'python tuple api_key literal is flagged' $py ('creds = (' + $q + $apiKey + $q + ', ' + $q + $fbVal + $q + ')' + "`n") 1
+Invoke-TextCase 'python auth tuple literal is flagged' $py ('auth=(' + $q + 'user' + $q + ', ' + $q + $fbVal + $q + ')' + "`n") 1
+Invoke-TextCase 'python getenv without a fallback is not flagged' $py ('os.getenv(' + $q + $dbKey + $q + ')' + "`n") 0
+Invoke-TextCase 'python environ read without a fallback is not flagged' $py ('x = os.environ[' + $q + 'CIM_' + 'X' + $q + ']' + "`n") 0
+Invoke-TextCase 'python tuple api_key with an unquoted value is not flagged' $py ('creds = (' + $q + $apiKey + $q + ', cfg_value)' + "`n") 0
+Invoke-TextCase 'go short declaration password literal is flagged' 'stack/app/main.go' ($pk + ' := ' + $dq + $fbVal + $dq + "`n") 1
+Invoke-TextCase 'go password:= literal is flagged' 'stack/app/main.go' ($pk + ':=' + $q + $fbVal + $q + "`n") 1
+Invoke-TextCase 'go password from os.Getenv is not flagged' 'stack/app/main.go' ($pk + ' := os.Getenv(' + $dq + $dbKey + $dq + ')' + "`n") 0
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }

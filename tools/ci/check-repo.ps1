@@ -240,7 +240,7 @@ function Test-LiteralSecret([string]$Value, [bool]$Named = $false) {
     $v = [regex]::Replace($Value.Trim(), '(?i)^(?:bearer|basic|token)[ \t]+', '')
     if ($v.Length -lt 8 -or $v -match $placeholder) { return $false }
     # An environment variable name (UPPER_CASE with underscores) is a reference by name, not a value.
-    if ($v -cmatch '^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$') { return $false }
+    if ($v -cmatch '^[A-Z][A-Z0-9]*(?:[_.][A-Z0-9]+)+$') { return $false }
     if ($Named) { return $true }
     if ($v -match '\s') { return $false }
     if ($v.Length -ge 12 -and [regex]::IsMatch($v, '[A-Za-z0-9+/=_\-]{12,}')) { return $true }
@@ -316,7 +316,22 @@ function Test-InlineLiterals([string]$Text, [bool]$Code) {
 # secret-named key is a literal: connect(password='X'), {'password': 'X'}, password: str = 'X', $password = 'X',
 # $s = ConvertTo-SecureString 'X' and [string]$Password = 'X'. A self. or $ prefix, a type annotation and a
 # b, f, r or u string prefix are allowed. Calls, attribute reads and references are not literals.
-$codeMid = [regex]('(?i)(?<![\w-])([\w.-]*' + $secretKeyword + '[\w.-]*)["'']?(?:[ \t]*:[ \t]*[\w.\[\]<>]+)?[ \t]*(?::|=>|=)[ \t]*(?:ConvertTo-SecureString[ \t]+)?[bBfFrRuU]{0,2}(?:''(?<s>(?:[^''\\\r\n]|\\.)*)''|"(?<t>(?:[^"\\\r\n]|\\.)*)"|\[\[(?<l>[\s\S]*?)\]\]|%[qQ]?\((?<r>[^)\r\n]*)\))')
+$codeMid = [regex]('(?i)(?<![\w-])([\w.-]*' + $secretKeyword + '[\w.-]*)(?:["'']?[ \t]*\])?["'']?(?:[ \t]*:[ \t]*[\w.\[\]<>]+)?[ \t]*(?::=|:|=>|=)[ \t]*(?:ConvertTo-SecureString[ \t]+)?[bBfFrRuU]{0,2}(?:''(?<s>(?:[^''\\\r\n]|\\.)*)''|"(?<t>(?:[^"\\\r\n]|\\.)*)"|\[\[(?<l>[\s\S]*?)\]\]|%[qQ]?\((?<r>[^)\r\n]*)\))')
+# LR-03b fix S2: a literal fallback of an environment read (getenv, environ.get, process.env ||), and a
+# secret-named key in a tuple ('api_key', 'X') or an assignment of a tuple (auth=('user', 'X')). The env call is
+# dropped; the quoted fallback is tested. A call with no literal fallback is not matched.
+$fbQuoted = '(?:''(?<s>(?:[^''\\\r\n]|\\.)*)''|"(?<t>(?:[^"\\\r\n]|\\.)*)")'
+$fbKey = '[\w.-]*' + $secretKeyword + '[\w.-]*'
+$fallback = [regex]('(?i)(?:(?:getenv|environ\.get|env\.get)\s*\(\s*["''](?<k>' + $fbKey + ')["'']\s*,\s*|process\.env\.(?<k>' + $fbKey + ')\s*(?:\|\||\?\?)\s*|(?<![\w.-])(?<k>' + $fbKey + ')\s*=\s*\(\s*["''][^"''\r\n]*["'']\s*,\s*|\(\s*["''](?<k>' + $fbKey + ')["'']\s*,\s*)' + $fbQuoted)
+function Test-FallbackLiterals([string]$Text) {
+    foreach ($m in $fallback.Matches($Text)) {
+        $inner = if ($m.Groups['s'].Success) { $m.Groups['s'].Value } else { $m.Groups['t'].Value }
+        # An environment fallback is a secret under any secret-named key; a tuple or assignment needs a token-like value.
+        $envRead = $m.Value -cmatch '^(?i:getenv|environ|env\.get|process\.env)'
+        if (Test-LiteralSecret (Get-LineValue ('"' + $inner + '"')) $envRead) { return $true }
+    }
+    return $false
+}
 function Test-CodeMidLiterals([string]$Text) {
     foreach ($m in $codeMid.Matches($Text)) {
         $inner = foreach ($g in @('s', 't', 'l', 'r')) { if ($m.Groups[$g].Success) { $m.Groups[$g].Value; break } }
@@ -349,7 +364,7 @@ foreach ($file in $files) {
     $leaf = [IO.Path]::GetFileName($file)
     $isPhp = $leaf -match '(?i)\.php(?:\..+)?$'
     $isCode = $leaf -match '(?i)\.(?:py|js|ts|lua|rb|go|java|cs|kt|rs|swift|ps1|psm1)$'
-    $literal = $leaf -match $scanScope -and ((($isPhp) -and (Test-PhpLiterals $text)) -or ((-not $isPhp) -and (Test-LineLiterals $text $isCode)) -or (Test-InlineLiterals $text ($isCode -or $isPhp)) -or ($isCode -and (Test-CodeMidLiterals $text)))
+    $literal = $leaf -match $scanScope -and ((($isPhp) -and (Test-PhpLiterals $text)) -or ((-not $isPhp) -and (Test-LineLiterals $text $isCode)) -or (Test-InlineLiterals $text ($isCode -or $isPhp)) -or ($isCode -and (Test-CodeMidLiterals $text)) -or ($isCode -and (Test-FallbackLiterals $text)))
     if ($literal) {
         $problems.Add("secret: $file assigns a literal value to a secret-named setting")
     }
