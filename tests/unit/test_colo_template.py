@@ -87,6 +87,13 @@ def _flag_value(cmd: list, flag: str) -> str | None:
     return str(cmd[index + 1]) if index + 1 < len(cmd) else None
 
 
+def _seconds(value: object) -> int:
+    match = re.fullmatch(r"(\d+)s", str(value))
+    if not match:
+        raise AssertionError(f"start_period must be whole seconds: {value!r}")
+    return int(match.group(1))
+
+
 class ColoTemplateTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -271,12 +278,19 @@ class ColoTemplateTest(unittest.TestCase):
         web_hc = self.colo["services"]["web"]["healthcheck"]
         self.assertEqual(web_hc["test"][:3], ["CMD", "php", "-r"])
         self.assertIn("localhost", web_hc["test"][3])
-        self.assertIn("api.php?action=query&meta=siteinfo", web_hc["test"][3])
+        # Compose writes a literal $ as $$, so the probe's variable must appear in the escaped form.
+        self.assertIn("$$f=@fsockopen(", web_hc["test"][3])
+        self.assertIn("api.php?action=query&meta=siteinfo&format=json", web_hc["test"][3])
+        # Apache can take a while to start, so the first probes must not count against the container.
+        self.assertGreaterEqual(_seconds(web_hc["start_period"]), 60)
         # files: busybox wget in the alpine image; any HTTP response passes, because / answers 404.
         files_hc = self.colo["services"]["files"]["healthcheck"]
         self.assertEqual(files_hc["test"][0], "CMD-SHELL")
         self.assertIn("wget", files_hc["test"][1])
         self.assertIn("grep -q HTTP", files_hc["test"][1])
+        # The address comes from hostname -i, first field via cut, because nginx listens on IPv4 only.
+        self.assertIn("hostname -i", files_hc["test"][1])
+        self.assertIn("cut", files_hc["test"][1])
         for svc_name in ("web", "files"):
             hc = self.colo["services"][svc_name]["healthcheck"]
             with self.subTest(service=svc_name):

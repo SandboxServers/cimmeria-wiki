@@ -95,6 +95,7 @@ services:
     # Health: nginx answers on /, which returns 404 by design. Any HTTP response counts as up.
     # nginx listens on IPv4 only, so the probe uses the container's own address from hostname -i,
     # because busybox wget resolves localhost to the IPv6 loopback first and does not fall back.
+    # It assumes an IPv4 default compose network: the first address from hostname -i is the container's own.
     healthcheck:
       test: ["CMD-SHELL", "wget -S -O /dev/null $$(hostname -i | cut -d ' ' -f1)/ 2>&1 | grep -q HTTP"]
       interval: 30s

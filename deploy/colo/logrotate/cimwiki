@@ -9,6 +9,7 @@
     rotate 8
     compress
     copytruncate
+    su root root
     missingok
     notifempty
 }
