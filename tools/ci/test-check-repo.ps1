@@ -222,6 +222,11 @@ Invoke-TextCase 'docker run -e with a $NAME reference is not flagged' 'deploy/ru
 Invoke-TextCase 'workflow export from a secrets expression is not flagged' 'deploy/ci.yml' 'run: export CIMWIKI_UPGRADE_KEY=${{ secrets.CIMWIKI_UPGRADE_KEY }}' 0
 Invoke-TextCase 'Dockerfile RUN echo of a reference is not flagged' 'Dockerfile' 'RUN echo "CIMWIKI_SECRET_KEY=$CIMWIKI_SECRET_KEY" > /etc/cimwiki.env' 0
 Invoke-TextCase 'Authorization Bearer placeholder is not flagged' 'docs/auth.md' 'Send Authorization: Bearer <your-token-here> with the request.' 0
+# LR-03b fix S2: Authorization Basic and Token headers carry a literal too. The Basic value is base64 built at run time.
+$b64 = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($secretHex.Substring(0, 24)))
+Invoke-TextCase 'Authorization Basic literal is flagged' 'docs/auth.md' ('Send Authorization: Basic ' + $b64 + ' with the request.' + "`r`n") 1
+Invoke-TextCase 'Authorization Token literal is flagged' 'stack/app/client.py' ("HEADER = 'Authorization: Token " + $secretHex + "'`n") 1
+Invoke-TextCase 'Authorization Basic env reference is not flagged' 'docs/auth.md' 'Send Authorization: Basic ${CIMWIKI_TOKEN} with the request.' 0
 Invoke-TextCase 'Authorization Bearer env reference in python is not flagged' 'stack/app/client.py' 'HEADER = ''Authorization: Bearer ${CIMWIKI_TOKEN}''' 0
 Invoke-TextCase 'Kubernetes env entry read from a reference is not flagged' 'deploy/k8s.yaml' ('        - name: CIMWIKI_SECRET_KEY' + "`n" + '          value: $CIMWIKI_SECRET_KEY' + "`n") 0
 Invoke-TextCase 'Kubernetes env entry with an empty value is not flagged' 'deploy/k8s.yaml' ('        - name: CIMWIKI_SECRET_KEY' + "`n" + '          value:' + "`n") 0

@@ -289,7 +289,7 @@ function Test-PhpLiterals([string]$Text) {
 # RUN echo "NAME=value") in a non-code file. A Kubernetes env entry (name: NAME, then value:) and a YAML
 # block scalar under a secret-named key are literals too. Authorization: Bearer <token> is read anywhere.
 $midAssign = [regex]('(?i)(?<![\w.$-])["'']?([\w.-]*' + $secretKeyword + '[\w.-]*)=(?:"([^"\r\n]*)"|''([^''\r\n]*)''|([^\s"''\r\n;&|)<>=]*))')
-$bearerAuth = [regex]'(?i)Authorization["'']?[ \t]*:[ \t]*["'']?Bearer[ \t]+([^\s"''\r\n]+)'
+$bearerAuth = [regex]'(?i)Authorization["'']?[ \t]*:[ \t]*["'']?(?:Bearer|Basic|Token)[ \t]+([^\s"''\r\n]+)'
 $k8sPair = [regex]('(?im)^[ \t]*(?:-[ \t]+)?name:[ \t]*["'']?([\w.-]*' + $secretKeyword + '[\w.-]*)["'']?[ \t]*\r?\n[ \t]*value:[ \t]*([^\r\n]*)\r?$')
 $blockScalar = [regex]('(?im)^[ \t]*([\w.-]*' + $secretKeyword + '[\w.-]*)[ \t]*:[ \t]*[|>][-+0-9]*[ \t]*\r?\n((?:[ \t]+[^\r\n]*(?:\r?\n|$))+)')
 function Test-InlineLiterals([string]$Text, [bool]$Code) {
