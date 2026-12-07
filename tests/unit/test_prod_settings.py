@@ -157,7 +157,6 @@ class ProdSettingsStatic(unittest.TestCase):
         self.assertIn("wfLoadSkin( 'Vector' );", self.prod)
         self.assertIn("$wgArticlePath = '/$1';", self.prod)
         self.assertIn("$wgShowVersionInHTTPHeader = false;", self.prod)
-        self.assertIn("$wgForceHTTPS = true;", self.prod)
         self.assertIn("'X-Powered-By'", self.prod)
 
     def test_containment_closes_anonymous_and_user_write_rights(self) -> None:
@@ -179,9 +178,13 @@ class ProdSettingsStatic(unittest.TestCase):
         self.assertIn("$wgMetaNamespace = 'Project';", code)
         self.assertNotIn("Stargate Worlds Wiki", "\n".join(self.code))
 
-    def test_forcehttps_proxy_requirements_are_documented(self) -> None:
+    def test_forcehttps_is_not_set_and_the_reason_is_written_down(self) -> None:
+        # $wgForceHTTPS = true would redirect the in-container plain-HTTP health checks (LR-03 fix).
+        self.assertIsNone(re.search(r"^\$wgForceHTTPS\s*=", "\n".join(self.code), re.MULTILINE))
+        self.assertIn("$wgForceHTTPS is deliberately NOT set", self.prod)
         self.assertIn("X-Forwarded-Proto: https", self.prod)
-        self.assertIn("redirect loop", self.prod)
+        self.assertIn("http://localhost", self.prod)
+        self.assertIn("HTTP 200", self.prod)
 
     def test_file_is_lf_and_under_500_lines(self) -> None:
         raw = PROD.read_bytes()

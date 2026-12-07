@@ -29,12 +29,13 @@ $wgScriptPath = '';
 // Pretty URLs: the public proxy rewrites non-file paths to /index.php, so articles resolve at /Page_Name.
 $wgArticlePath = '/$1';
 $wgLanguageCode = 'en';
-// TLS ends at the public proxy. $wgForceHTTPS = true needs two things: the proxy must send
-// X-Forwarded-Proto: https on every request, and CIMWIKI_SERVER must be an https:// URL (checked above).
-// Caveat: if the proxy does not send X-Forwarded-Proto, MediaWiki sees plain HTTP, redirects to
-// CIMWIKI_SERVER, and the request comes back through the proxy: a redirect loop. The live Caddy site
-// already sends X-Forwarded-Proto https.
-$wgForceHTTPS = true;
+// HTTPS is enforced at the public proxy, not by MediaWiki. TLS ends at the proxy, which sends
+// X-Forwarded-Proto: https on every request. CIMWIKI_SERVER must be an https:// URL (checked above),
+// so $wgServer and every canonical link are https.
+// $wgForceHTTPS is deliberately NOT set. With it on, MediaWiki redirects every plain-HTTP request to
+// CIMWIKI_SERVER, including the in-container health checks (the web healthcheck in compose.yaml and
+// http_ok in post-update.sh, which call http://localhost and accept only HTTP 200). They would fail
+// and the deploy would stop in deploy-mode. LR-03 fix; see deploy/colo/README.md.
 // Do not announce the software version in response headers, and remove the PHP header.
 $wgShowVersionInHTTPHeader = false;
 // Readers get no stack traces and no development warnings.
@@ -118,6 +119,8 @@ $wgGroupPermissions['user']['reupload-shared'] = false;
 $wgGroupPermissions['user']['createaccount'] = false;
 
 ## Groups. Autoconfirmed uses the MediaWiki default promotion; no extra group feeds it.
+// Group 'trusted' holds upload and reupload while $wgEnableUploads is true. It must stay empty until the
+// moderation/accounts packet decides who joins it. Do not add a user to it before then.
 $wgGroupPermissions['trusted']['upload'] = true;
 $wgGroupPermissions['trusted']['reupload'] = true;
 $wgGroupPermissions['trusted']['patrol'] = true;
