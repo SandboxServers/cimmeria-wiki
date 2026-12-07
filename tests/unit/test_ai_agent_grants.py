@@ -57,5 +57,22 @@ class BaseSkinTest(unittest.TestCase):
         self.assertGreater(vector.start(), guard.start())
 
 
+ARTICLE_PATH = re.compile(r"^\$wgArticlePath = '/\$1';", re.M)
+
+
+class ArticlePathTest(unittest.TestCase):
+    """Static check: pretty URLs. The public proxy rewrites non-file paths to /index.php."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = LOCAL_SETTINGS.read_text(encoding="utf-8")
+
+    def test_article_path_is_pretty(self) -> None:
+        self.assertRegex(self.text, ARTICLE_PATH)
+
+    def test_script_path_unchanged(self) -> None:
+        self.assertRegex(self.text, re.compile(r"^\$wgScriptPath = '';", re.M))
+
+
 if __name__ == "__main__":
     unittest.main()
