@@ -51,6 +51,10 @@ services:
       CIMWIKI_SYNC_BOT_USER: ${CIMWIKI_SYNC_BOT_USER:?set CIMWIKI_SYNC_BOT_USER from the secret store}
       CIMWIKI_IMPORT_BOT_USER: ${CIMWIKI_IMPORT_BOT_USER:?set CIMWIKI_IMPORT_BOT_USER from the secret store}
       CIMWIKI_HEALTH_IMAGE: ${CIMWIKI_HEALTH_IMAGE:?set CIMWIKI_HEALTH_IMAGE from the secret store}
+      # Optional CAPTCHA names (LR-13). Empty by default: an unset value stays empty and the captcha stays off.
+      # Both must be set for ConfirmEdit to load. The settings file checks this; no value is written here.
+      CIMWIKI_CAPTCHA_QUESTION: ${CIMWIKI_CAPTCHA_QUESTION:-}
+      CIMWIKI_CAPTCHA_ANSWER: ${CIMWIKI_CAPTCHA_ANSWER:-}
     volumes:
       - ./state/LocalSettings.php:/var/www/html/LocalSettings.php:ro
       - ./state/flags:/cimwiki/flags
