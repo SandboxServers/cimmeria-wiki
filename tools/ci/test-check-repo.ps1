@@ -304,6 +304,17 @@ Invoke-TextCase 'python tuple api_key with an unquoted value is not flagged' $py
 Invoke-TextCase 'go short declaration password literal is flagged' 'stack/app/main.go' ($pk + ' := ' + $dq + $fbVal + $dq + "`n") 1
 Invoke-TextCase 'go password:= literal is flagged' 'stack/app/main.go' ($pk + ':=' + $q + $fbVal + $q + "`n") 1
 Invoke-TextCase 'go password from os.Getenv is not flagged' 'stack/app/main.go' ($pk + ' := os.Getenv(' + $dq + $dbKey + $dq + ')' + "`n") 0
+# LR-03b fix S3: Docker secrets path settings. A _FILE, _PATH, _DIR or _FILENAME key with a path value is a reference,
+# not a literal. A key or cert file with a 12+ token segment before the filename, and a value under a secret name, are judged as before.
+Invoke-TextCase 'env file Docker secrets path is not flagged' 'deploy/app.env' 'MYSQL_PASSWORD_FILE=/run/secrets/x' 0
+Invoke-TextCase 'Dockerfile ENV Docker secrets path is not flagged' 'Dockerfile' 'ENV MYSQL_PASSWORD_FILE=/run/secrets/x' 0
+Invoke-TextCase 'YAML Docker secrets path is not flagged' 'deploy/values.yaml' 'MYSQL_PASSWORD_FILE: /run/secrets/mysql_password' 0
+Invoke-TextCase 'compose list Docker secrets path is not flagged' 'deploy/compose.yaml' "    environment:`n      - MYSQL_PASSWORD_FILE=/run/secrets/x`n" 0
+Invoke-TextCase 'python Docker secrets path assignment is not flagged' 'stack/app/settings.py' "MYSQL_PASSWORD_FILE = '/run/secrets/x'`n" 0
+Invoke-TextCase 'python getenv Docker secrets path fallback is not flagged' 'stack/app/settings.py' "PW = os.getenv('MYSQL_PASSWORD_FILE', '/run/secrets/x')`n" 0
+Invoke-TextCase 'MYSQL_PASSWORD with a mixed run-time value is flagged twice' 'deploy/app.env' ('MYSQL_PASSWORD=' + $fbVal + "`n") 2
+Invoke-TextCase 'MYSQL_PASSWORD_FILE with a mixed run-time value and no leading slash is flagged' 'deploy/app.env' ('MYSQL_PASSWORD_FILE=' + $fbVal + "`n") 1
+Invoke-TextCase 'cert path with a 12+ character token segment is flagged' 'deploy/app.env' ('CIMWIKI_CERT=/run/' + $fbVal + '/wiki.key' + "`n") 1
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }

@@ -250,12 +250,16 @@ function Test-LiteralSecret([string]$Value, [bool]$Named = $false) {
     }
     return ($classes -ge 3)
 }
-function Get-LineValue([string]$Raw) {
+# Path values: a _FILE, _PATH, _DIR or _FILENAME key holds a path, and a key or cert file with a 12+ character
+# token segment before its filename is a literal. $pathFileRx and $pathNameRx support Get-LineValue.
+$pathFileRx = '(?:^|/)[A-Za-z0-9+=_\-]{12,}/[^/]*\.(?:key|pem|p12|pfx)$'
+$pathNameRx = '(?i)_(?:file|path|dir|filename)$'
+function Get-LineValue([string]$Raw, [string]$Key = '') {
     $v = ($Raw.Trim() -replace ',$', '').Trim()
     # An environment read in any language is not a literal.
     if ($v -match '(?i)getenv|environ|process\.env|\$_(?:ENV|SERVER)') { return '' }
     # A path to a certificate or key file is a reference to a file, not a literal. Base64 has no dot.
-    if ($v -match '^[\w~./-]*/[\w~./-]*\.(?:pem|crt|cer|key|p12|pfx|der)$') { return '' }
+    if ($v -match '^[\w~./-]*/[\w~./-]*\.(?:pem|crt|cer|key|p12|pfx|der)$' -and $v -notmatch $pathFileRx) { return '' }
     if ($v.Length -ge 2 -and $v[0] -eq $v[-1] -and ($v[0] -eq '"' -or $v[0] -eq "'")) {
         $v = $v.Substring(1, $v.Length - 2)
     } else {
@@ -265,6 +269,9 @@ function Get-LineValue([string]$Raw) {
     # A reference is only $NAME, ${NAME}, a $( command substitution or a ${{ ... }} expression at the start.
     # A {{ elsewhere in the value is not a reference, and a $2y$ bcrypt-style value is a literal.
     if ($v -match '^[\x22\x27]?(?:\$[A-Za-z_]\w*|\$\{\w+\}|\$\(|\$\{\{)') { return '' }
+    # A path reference: a value that starts with /, ./ or ~/ (no spaces, no =), or a path-shaped value under a key
+    # ending in _FILE, _PATH, _DIR or _FILENAME. A key or cert file with a 12+ character token segment is a literal.
+    if ($v -notmatch $pathFileRx -and ($v -match '^(?:/|\./|~/)[^\s=]*$' -or ($Key -match $pathNameRx -and $v -match '^[\w~./-]*/[\w~./-]*$'))) { return '' }
     return $v
 }
 function Test-PhpLiterals([string]$Text) {
@@ -299,15 +306,15 @@ function Test-InlineLiterals([string]$Text, [bool]$Code) {
     if ($Code) { return $false }
     foreach ($m in $midAssign.Matches($Text)) {
         $value = if ($m.Groups[2].Success) { $m.Groups[2].Value } elseif ($m.Groups[3].Success) { $m.Groups[3].Value } else { $m.Groups[4].Value }
-        if (Test-LiteralSecret (Get-LineValue $value) (Test-SecretName $m.Groups[1].Value)) { return $true }
+        if (Test-LiteralSecret (Get-LineValue $value $m.Groups[1].Value) (Test-SecretName $m.Groups[1].Value)) { return $true }
     }
     foreach ($m in $k8sPair.Matches($Text)) {
-        if (Test-LiteralSecret (Get-LineValue $m.Groups[2].Value) (Test-SecretName $m.Groups[1].Value)) { return $true }
+        if (Test-LiteralSecret (Get-LineValue $m.Groups[2].Value $m.Groups[1].Value) (Test-SecretName $m.Groups[1].Value)) { return $true }
     }
     foreach ($m in $blockScalar.Matches($Text)) {
         $named = Test-SecretName $m.Groups[1].Value
         foreach ($line in ($m.Groups[2].Value -split '\r?\n')) {
-            if (Test-LiteralSecret (Get-LineValue $line) $named) { return $true }
+            if (Test-LiteralSecret (Get-LineValue $line $m.Groups[1].Value) $named) { return $true }
         }
     }
     return $false
@@ -328,14 +335,14 @@ function Test-FallbackLiterals([string]$Text) {
         $inner = if ($m.Groups['s'].Success) { $m.Groups['s'].Value } else { $m.Groups['t'].Value }
         # An environment fallback is a secret under any secret-named key; a tuple or assignment needs a token-like value.
         $envRead = $m.Value -cmatch '^(?i:getenv|environ|env\.get|process\.env)'
-        if (Test-LiteralSecret (Get-LineValue ('"' + $inner + '"')) $envRead) { return $true }
+        if (Test-LiteralSecret (Get-LineValue ('"' + $inner + '"') $m.Groups['k'].Value) $envRead) { return $true }
     }
     return $false
 }
 function Test-CodeMidLiterals([string]$Text) {
     foreach ($m in $codeMid.Matches($Text)) {
         $inner = foreach ($g in @('s', 't', 'l', 'r')) { if ($m.Groups[$g].Success) { $m.Groups[$g].Value; break } }
-        if (Test-LiteralSecret (Get-LineValue ('"' + [string]$inner + '"')) (Test-SecretName $m.Groups[1].Value)) { return $true }
+        if (Test-LiteralSecret (Get-LineValue ('"' + [string]$inner + '"') $m.Groups[1].Value) (Test-SecretName $m.Groups[1].Value)) { return $true }
     }
     return $false
 }
@@ -345,7 +352,7 @@ function Test-LineLiterals([string]$Text, [bool]$QuotedOnly) {
     foreach ($m in @($lineAssign.Matches($Text)) + @($lineSpace.Matches($Text)) + @($jsonPair.Matches($Text))) {
         $raw = $m.Groups[2].Value.Trim()
         if ($QuotedOnly -and $raw -notmatch '^[\x22\x27]') { continue }
-        if (Test-LiteralSecret (Get-LineValue $raw) (Test-SecretName $m.Groups[1].Value)) { return $true }
+        if (Test-LiteralSecret (Get-LineValue $raw $m.Groups[1].Value) (Test-SecretName $m.Groups[1].Value)) { return $true }
     }
     return $false
 }
