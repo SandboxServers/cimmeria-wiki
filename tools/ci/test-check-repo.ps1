@@ -119,6 +119,50 @@ Invoke-Case 'PHP secret setting left as an angle-bracket placeholder is not flag
     param($dir)
     Write-Text $dir 'stack/mediawiki/Extra.php' ('$wgSecretKey = ''<your-secret-here>'';' + "`n")
 } 0
+# LR-03b, more forms. PHP: define(), subscripts, a concatenation, heredoc and nowdoc bodies, a call
+# wrapper, a Bearer prefix and placeholder-looking prefixes on a real value (flagged). Line forms in
+# .env, shell, Dockerfile, YAML and JSON files, and inline JSON pairs (flagged). Environment reads,
+# references, empty values and whole-value placeholders are not flagged.
+function Invoke-TextCase([string]$Label, [string]$Relative, [string]$Text, [int]$Expected) {
+    $inject = { param($dir) Write-Text $dir $Relative $Text }.GetNewClosure()
+    Invoke-Case $Label $inject $Expected
+}
+$php = 'stack/mediawiki/Extra.php'
+Invoke-TextCase 'PHP define() secret assigned a hex literal' $php ("define('SECRET_KEY', '" + $secretHex + "');`n") 1
+Invoke-TextCase 'PHP secret subscript assigned a hex literal' $php ("`$wgFoo['secret'] = '" + $secretHex + "';`n") 1
+Invoke-TextCase 'PHP OAuth private key assigned a hex literal' $php ('$wgOAuth2PrivateKey = ''' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'PHP JWT key assigned a hex literal' $php ('$wgJwtKey = ''' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'PHP secret concatenated with a literal' $php ('$wgSecretKey = ''abcd'' . ''' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'PHP secret in a heredoc body' $php ('$wgSecretKey = <<<EOT' + "`n" + $secretHex + "`n" + 'EOT;' + "`n") 1
+Invoke-TextCase 'PHP secret in a nowdoc body' $php ('$wgSecretKey = <<<''EOT''' + "`n" + $secretHex + "`n" + 'EOT;' + "`n") 1
+Invoke-TextCase 'PHP secret wrapped in hex2bin' $php ('$wgSecretKey = hex2bin(''' + $secretHex + ''');' + "`n") 1
+Invoke-TextCase 'PHP secret token with a Bearer prefix' $php ('$wgSecretToken = ''Bearer ' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'PHP real value starting example- is flagged' $php ('$wgSecretKey = ''example-' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'PHP real value starting todo is flagged' $php ('$wgSecretKey = ''todo' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'PHP real value starting your- is flagged' $php ('$wgSecretKey = ''your-' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'PHP getenv with an empty fallback is not flagged' $php ('$wgSecretKey = getenv(''CIM_WG_SECRET_KEY'') ?: '''';' + "`n") 0
+Invoke-TextCase 'PHP $_SERVER read is not flagged' $php ('$wgSecretKey = $_SERVER[''CIM_WG_SECRET_KEY''] ?? '''';' + "`n") 0
+Invoke-TextCase 'PHP whole-value your-secret-here placeholder is not flagged' $php ('$wgSecretKey = ''your-secret-here'';' + "`n") 0
+Invoke-TextCase 'PHP whole-value todo placeholder is not flagged' $php ('$wgSecretKey = ''todo_set_later'';' + "`n") 0
+Invoke-TextCase 'env file literal secret is flagged' 'deploy/app.env' ('CIMWIKI_SECRET_KEY=' + $secretHex + "`n") 1
+Invoke-TextCase 'shell export of a literal upgrade key is flagged' 'deploy/run.sh' ('export CIMWIKI_UPGRADE_KEY=' + $secretHex + "`n") 1
+Invoke-TextCase 'shell NAME=value with a secret name is flagged' 'deploy/run.sh' ('SOME_SECRET=' + $secretHex + "`n") 1
+Invoke-TextCase 'Dockerfile ENV NAME=literal is flagged' 'Dockerfile' ('ENV CIMWIKI_SECRET_KEY=' + $secretHex + "`n") 1
+Invoke-TextCase 'Dockerfile ENV NAME literal with a space is flagged' 'deploy/Dockerfile.build' ('ENV CIMWIKI_SECRET_KEY ' + $secretHex + "`n") 1
+Invoke-TextCase 'Dockerfile ARG NAME=literal is flagged' 'deploy/Dockerfile.arg' ('ARG CIMWIKI_SIGNING_KEY=' + $secretHex + "`n") 1
+Invoke-TextCase 'YAML secretKey literal is flagged' 'deploy/values.yaml' ('secretKey: ' + $secretHex + "`n") 1
+Invoke-TextCase 'YAML quoted secretKey literal is flagged' 'deploy/values.yml' ('    secretKey: "' + $secretHex + '"' + "`n") 1
+Invoke-TextCase 'compose list entry with a secret literal is flagged' 'deploy/compose.yaml' ('    environment:' + "`n" + '      - CIMWIKI_SECRET_KEY=' + $secretHex + "`n") 1
+Invoke-TextCase 'JSON upgradeKey literal is flagged' 'deploy/upgrade.json' ("{`n  ""upgradeKey"": """ + $secretHex + """`n}`n") 1
+Invoke-TextCase 'one-line JSON upgradeKey literal is flagged' 'deploy/upgrade.json' ('{ "upgradeKey": "' + $secretHex + '" }' + "`n") 1
+Invoke-TextCase 'Dockerfile ENV with a $NAME reference is not flagged' 'Dockerfile' 'ENV CIMWIKI_SECRET_KEY=$CIMWIKI_SECRET_KEY' 0
+Invoke-TextCase 'Dockerfile ENV with a ${NAME} reference is not flagged' 'Dockerfile' 'ENV CIMWIKI_SECRET_KEY=${CIMWIKI_SECRET_KEY}' 0
+Invoke-TextCase 'YAML GitHub secrets expression is not flagged' 'deploy/values.yaml' 'secretKey: ${{ secrets.CIMWIKI_SECRET_KEY }}' 0
+Invoke-TextCase 'YAML empty secretKey is not flagged' 'deploy/values.yaml' 'secretKey:' 0
+Invoke-TextCase 'YAML angle-bracket placeholder is not flagged' 'deploy/values.yaml' 'secretKey: <your-secret-here>' 0
+Invoke-TextCase 'JSON changeme placeholder is not flagged' 'deploy/upgrade.json' '{ "upgradeKey": "changeme-changeme-1" }' 0
+Invoke-TextCase 'shell password from a root-password variable is not flagged' 'deploy/run.sh' 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -u root wiki' 0
+Invoke-TextCase 'env file with an empty secret is not flagged' 'deploy/app.env' 'CIMWIKI_SECRET_KEY=' 0
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }

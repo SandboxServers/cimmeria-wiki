@@ -201,11 +201,69 @@ $secrets = @(
     '-----BEGIN [A-Z ]*PRIVATE KEY-----',
     'gh[pousr]_[A-Za-z0-9]{20,}'
 )
-# LR-03b: a secret-named setting assigned a quoted literal, as in $wgSecretKey = '<hex>',
-# $wgUpgradeKey = '...' or 'clientSecret' => '...'. The value must start right after the quote,
-# so getenv( ... ) and ?: '' do not match. Obvious placeholders are not flagged.
-$secretAssignment = '(?i)(secret|password|passwd|api[_-]?key|upgrade[_-]?key|token)\w*[''"]?\s*(=>|[:=])\s*[''"](?<value>[^''"\s]{12,})'
-$placeholder = '(?i)(x{4,}|\*{4,}|\.{3,}|<[^>]*>|\$\{[^}]*\}|change_?me|placeholder|example|dummy|redact|replace_?me|your[_-]|todo)'
+# LR-03b: a literal assigned to a secret-named setting is a problem. Scanned: *.php, *.sh, *.env*,
+# Dockerfile*, *.yaml, *.yml and *.json. PHP and shell forms: $name = '...', $name['key'] = '...',
+# 'key' => '...', define('KEY', '...'), a concatenation of literals, a heredoc or nowdoc body, and a
+# literal inside a call such as hex2bin('...'). Line forms (not PHP): NAME=value, export NAME=value,
+# key: value, "key": "value", ENV NAME value and ARG NAME=value. A value is a secret when it holds a
+# run of 12 or more token characters (after an optional Bearer, Basic or Token prefix) and it is not
+# a placeholder. A placeholder must be the WHOLE value, so a real value that only contains example,
+# todo or your- is still flagged. Environment reads (getenv, env(), $_ENV, $_SERVER), references
+# (${VAR}, $VAR, ${{ ... }}) and empty values are not literals.
+$secretKeyword = '(?:secret|pass(?:word|wd|phrase)?|pwd|key|token|salt|signing|credential|auth)'
+$placeholder = '(?i)^(?:<[^<>]*>|\$\{[^{}]*\}|x{4,}|\*{4,}|\.{3,}|redacted|(?:change[_-]?me|replace[_-]?me|placeholder|dummy|example|todo)(?:[_-][a-z0-9]{1,11})*|your(?:[_-][a-z0-9]{1,11})*[_-]here)\z'
+# A quoted string, then a right-hand side that stops at an unquoted comma, semicolon or line end.
+# Brackets nest two levels, so hex2bin(substr('...', 0, 32)) is read whole.
+$quoted = '(?:''(?:[^''\\\r\n]|\\.)*''|"(?:[^"\\\r\n]|\\.)*")'
+$nested2 = '\((?:[^()''"\r\n]|' + $quoted + ')*\)'
+$nested1 = '\((?:[^()''"\r\n]|' + $quoted + '|' + $nested2 + ')*\)'
+$rhsPattern = [regex]('\G(?:[^;,()''"\r\n]|' + $quoted + '|' + $nested1 + ')*')
+# Operators: => and = (not == or != or <=). A define() call takes the value after its comma.
+$phpStart = [regex]('(?i)(?:define\(\s*[''"]\w*' + $secretKeyword + '\w*[''"]\s*,\s*|\w*' + $secretKeyword + '\w*[''"]?\s*[\])]?\s*(?:=>|(?<![!<>=])=(?!=))\s*)')
+$heredoc = [regex]'\G<<<[ \t]*[''"]?(\w+)[''"]?\r?\n([\s\S]*?)\r?\n[ \t]*\1\b'
+$lineAssign = [regex]('(?im)^[ \t]*(?:-[ \t]+)?(?:export[ \t]+|ENV[ \t]+|ARG[ \t]+)?["'']?([\w.-]*' + $secretKeyword + '[\w.-]*)["'']?[ \t]*[:=][ \t]*([^\r\n]*)\r?$')
+$lineSpace = [regex]('(?im)^[ \t]*(?:ENV|ARG)[ \t]+([\w.-]*' + $secretKeyword + '[\w.-]*)[ \t]+([^\r\n]+)\r?$')
+$jsonPair = [regex]('(?i)"([\w.-]*' + $secretKeyword + '[\w.-]*)"\s*:\s*(' + $quoted + ')')
+$secretScope = '(?i)^(?:.*\.(?:php|sh|ya?ml|json)|dockerfile.*|\.env.*|.*\.env(?:\..*)?)$'
+function Test-LiteralSecret([string]$Value) {
+    $v = [regex]::Replace($Value.Trim(), '(?i)^(?:bearer|basic|token)[ \t]+', '')
+    if ($v.Length -lt 12 -or $v -match $placeholder) { return $false }
+    return [regex]::IsMatch($v, '[A-Za-z0-9+/=_\-]{12,}')
+}
+function Get-LineValue([string]$Raw) {
+    $v = ($Raw.Trim() -replace ',$', '').Trim()
+    if ($v.Length -ge 2 -and $v[0] -eq $v[-1] -and ($v[0] -eq '"' -or $v[0] -eq "'")) {
+        $v = $v.Substring(1, $v.Length - 2)
+    } else {
+        $v = [regex]::Replace($v, '\s+#.*$', '')
+    }
+    $v = $v.Trim()
+    if ($v -match '^[\x22\x27]?\$' -or $v -match '\{\{') { return '' }
+    return $v
+}
+function Test-PhpLiterals([string]$Text) {
+    foreach ($start in $phpStart.Matches($Text)) {
+        $pos = $start.Index + $start.Length
+        $doc = $heredoc.Match($Text, $pos)
+        if ($doc.Success) {
+            if (Test-LiteralSecret $doc.Groups[2].Value) { return $true }
+            continue
+        }
+        $rhs = $rhsPattern.Match($Text, $pos).Value
+        $clean = [regex]::Replace($rhs, 'getenv\s*\([^()]*\)|\benv\s*\([^()]*\)|\$_(?:ENV|SERVER)\s*\[[^\]]*\]', ' ')
+        $parts = @([regex]::Matches($clean, '''((?:[^''\\]|\\.)*)''|"((?:[^"\\]|\\.)*)"') | ForEach-Object {
+            if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
+        foreach ($part in $parts) { if (Test-LiteralSecret $part) { return $true } }
+        if ($parts.Count -gt 1 -and (Test-LiteralSecret ($parts -join ''))) { return $true }
+    }
+    return $false
+}
+function Test-LineLiterals([string]$Text) {
+    foreach ($m in @($lineAssign.Matches($Text)) + @($lineSpace.Matches($Text)) + @($jsonPair.Matches($Text))) {
+        if (Test-LiteralSecret (Get-LineValue $m.Groups[2].Value)) { return $true }
+    }
+    return $false
+}
 foreach ($file in $files) {
     if ($file -match '\.png$') { continue }
     $path = Join-Path $root $file
@@ -218,7 +276,10 @@ foreach ($file in $files) {
         if ($match.Value -ne '::1') { $problems.Add("address: $file contains an IPv6 literal that is not ::1") }
     }
     if ($text -match $email) { $problems.Add("email: $file contains an e-mail address") }
-    if ($file -match '\.php$' -and @([regex]::Matches($text, $secretAssignment) | Where-Object { $_.Groups['value'].Value -notmatch $placeholder }).Count -gt 0) {
+    $leaf = [IO.Path]::GetFileName($file)
+    $isPhp = $leaf -match '(?i)\.php$'
+    $literal = $leaf -match $secretScope -and ((($isPhp) -and (Test-PhpLiterals $text)) -or ((-not $isPhp) -and (Test-LineLiterals $text)))
+    if ($literal) {
         $problems.Add("secret: $file assigns a literal value to a secret-named setting")
     }
     foreach ($pattern in $secrets) {
