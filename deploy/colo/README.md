@@ -40,10 +40,31 @@ The state lives under `./state` next to the compose file:
 - `./state/flags` holds the stop flags. `read-only` stops every update. `deploy-mode` is set while a deploy is in progress or has failed.
 - `./state/checkpoints` holds the database dumps taken before each update. The newest 3 are kept.
 - `./state/logs` holds `deploy.log`, one line per failed deploy step.
-- `./state/LocalSettings.php` is the production MediaWiki settings file, supplied by the owner. It is mounted read-only and is not in the image.
+- `./state/LocalSettings.php` is the host stub described in "Host settings stub" below. It is mounted read-only. The production settings are in the image, not on the host.
 
 Keep room for three database dumps.
 
+## Host settings stub
+
+This supersedes the earlier ruling that production settings are not shipped in the image (LR-03 ADR, owner ruling D1). The production settings file, `stack/mediawiki/LocalSettings.prod.php`, is baked into the web image at `/var/www/html/LocalSettings.prod.php`. Its bytes are fixed by the image digest. The host file `state/LocalSettings.php` holds only the stub below. The stub holds no secret. Secrets reach the container only through compose `environment`, from the root-only host `.env`.
+
+The stub is `deploy/colo/LocalSettings.stub.php`. Its content is exactly these three lines:
+
+```
+<?php
+// cimwiki host stub: every setting is in the image. Do not edit; see docs/runbooks/host-settings.md.
+require '/var/www/html/LocalSettings.prod.php';
+```
+
+`require`, not `include`: if the image lacks the production file, the page fails instead of running with defaults.
+
+The sha256 of `deploy/colo/LocalSettings.stub.php` (LF line endings, one final newline) is:
+
+```
+90d5ccd1cbe5a0380a4db23b1c2a31ed4baf7062a5894c42a1434396d0f90405
+```
+
+Verify sha256 before install: the hash of the file on the host must equal the value above. Any change to the stub is a reviewed diff, and the unit test pins this value.
 ## Health and logs
 
 The `web` and `files` services have healthchecks. `web` sends a local request for the wiki's siteinfo API with php and reports healthy on an HTTP 200. `files` sends a local request to `/`. nginx answers `/` with 404 by design, so any HTTP response counts as healthy. `db` keeps its own check.
