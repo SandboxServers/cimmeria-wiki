@@ -51,6 +51,14 @@ class HookFilesTest(unittest.TestCase):
         self.assertRegex(text, r'exec docker-php-entrypoint "\$@"')
         self.assertLess(_pos(text, "post-update.sh &"), _pos(text, "exec docker-php-entrypoint"))
 
+    def test_entrypoint_clears_stale_failure_marker_before_post_update(self) -> None:
+        # Each container start clears the FAILED marker of an earlier start, before the hook is launched.
+        text = _read(ENTRY)
+        clear = 'rm -f "$FLAGS/post-update-logged-run"'
+        self.assertIn(clear, text)
+        self.assertLess(_pos(text, "FLAGS=/cimwiki/flags"), _pos(text, clear))
+        self.assertLess(_pos(text, clear), _pos(text, "post-update.sh &"))
+
     def test_entrypoint_logs_restart_during_hold_before_post_update(self) -> None:
         # WB-19a step 2: a start while deploy-mode exists writes one line, before post-update starts.
         text = _read(ENTRY)
@@ -315,6 +323,45 @@ class PostUpdateDedupeTest(unittest.TestCase):
                 self.assertEqual(self._run_fixture(flags, logs, base).returncode, 1)
             self.assertEqual(len(self._failed_lines(logs)), 2)
             self.assertFalse((flags / "post-update-logged-run").exists())
+
+    def _run_entrypoint(self, flags: Path, logs: Path, script_dir: Path) -> subprocess.CompletedProcess:
+        """A copy of entrypoint.sh with the paths moved to a temp directory, the background hook replaced by
+        true and the stock php entrypoint replaced by exit 0. Only the marker clearing is under test here."""
+        text = _read(ENTRY)
+        text = text.replace("FLAGS=/cimwiki/flags", f"FLAGS={flags.as_posix()}", 1)
+        text = text.replace("LOGS=/cimwiki/logs", f"LOGS={logs.as_posix()}", 1)
+        text = text.replace("/cimwiki/hooks/post-update.sh &", "true &", 1)
+        text = text.replace('exec docker-php-entrypoint "$@"', "exit 0", 1)
+        self.assertNotIn("/cimwiki/", text)
+        script = script_dir / "entrypoint-copy.sh"
+        script.write_bytes(text.encode("utf-8"))
+        return subprocess.run([self.sh, script.as_posix()], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=60)
+
+    def test_a_new_container_start_clears_the_marker_so_the_next_failure_is_logged(self) -> None:
+        if not self.sh:
+            self.skipTest("no POSIX sh on PATH; the static test pins the entrypoint's clearing line")
+        run_id = "0123456789abcdef"
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            flags, logs = base / "flags", base / "logs"
+            flags.mkdir()
+            logs.mkdir()
+            (flags / "deploy-run").write_text(run_id + "\n", encoding="utf-8")
+            (flags / "deploy-mode").write_text(f"deploy 20260101T000000Z run={run_id}\n", encoding="utf-8")
+            # First start: the hook fails and logs its line for this run id.
+            self.assertEqual(self._run_fixture(flags, logs, base).returncode, 1)
+            self.assertEqual(len(self._failed_lines(logs)), 1)
+            self.assertTrue((flags / "post-update-logged-run").exists())
+            # A restart during the same hold (same run id) clears the marker before the hook runs.
+            restart = self._run_entrypoint(flags, logs, base)
+            self.assertEqual(restart.returncode, 0, restart.stderr)
+            self.assertFalse((flags / "post-update-logged-run").exists())
+            # The next failure of that run is logged again, once, and the marker is set again.
+            self.assertEqual(self._run_fixture(flags, logs, base).returncode, 1)
+            self.assertEqual(len(self._failed_lines(logs)), 2)
+            self.assertEqual(self._run_fixture(flags, logs, base).returncode, 1)
+            self.assertEqual(len(self._failed_lines(logs)), 2)
 
 
 class InstallReleaseTest(unittest.TestCase):

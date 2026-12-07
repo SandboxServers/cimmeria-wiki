@@ -70,6 +70,8 @@ fail() {
 		echo "post-update: FAILED at $1; this run's line is already in deploy.log" >&2
 	else
 		printf '%s\n' "$line" >> "$LOGS/deploy.log" 2>/dev/null || true
+		# If this state-file write fails, the marker is not set and a later run of this id logs its line
+		# again. That only turns the dedupe off for that run; the failure itself (exit 1) is unchanged.
 		if [ -n "$RUN_ID" ]; then
 			printf '%s\n' "$RUN_ID" > "$LOGGED_FAIL" 2>/dev/null || true
 		fi

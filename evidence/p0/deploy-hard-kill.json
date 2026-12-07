@@ -1,7 +1,7 @@
 {
   "check": "deploy-hard-kill",
-  "check_commit": "85eeff23e0e38cfe2a5c69533352354efabc975a",
-  "notes": "prototype; does not satisfy gate 6. WB-19b1 scoped Watchtower drill on the throwaway stack, loopback only. human_noticed=yes D6 hard-kill recovery: (a) old web killed in the pre-update hold, (b) new web killed in post-update. a: pass exit code 0; run=b3b060611f27da02; deploy-run=b3b060611f27da02; deploy-mode after kill='deploy 20261206T233426Z run=b3b060611f27da02\\n'; partial checkpoints=[]; killed container at kill=status=running exit=0 policy=no restarts=0 started=2026-12-06T23:34:27.329697767Z finished=2026-12-06T23:34:26.643500756Z; after pass=status=running exit=0 policy=no restarts=0 started=2026-12-06T23:34:27.329697767Z finished=2026-12-06T23:34:26.643500756Z; digest=sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b41798a5; pass lines naming it=['time=2026-12-06T23:34:24Z level=debug msg=\"Inspecting container\" container_id=ea55b5e0b43b2e9d479db96c3705ccdb3be089e7ac15d7631cfd337167980c47 include_restarting=true include_stopped=false', 'time=2026-12-06T23:34:24Z level=debug msg=\"Retrieved container and image info\" container_id=ea55b5e0b43b2e9d479db96c3705ccdb3be089e7ac15d7631cfd337167980c47 image=sha256:1686bd2128209d8f5f37f3c4b654e1', 'time=2026-12-06T23:34:24Z level=debug msg=\"Created new container instance\" container=cimwiki-sgw-wiki-wb19b-web-1 id=ea55b5e0b43b image=sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b', 'time=2026-12-06T23:34:24Z level=debug msg=\"Retrieved scope\" container=cimwiki-sgw-wiki-wb19b-web-1 include_restarting=true include_stopped=false label=com.centurylinklabs.watchtower.scope value=cimwik', 'time=2026-12-06T23:34:24Z level=debug msg=\"Container matched scope\" container=cimwiki-sgw-wiki-wb19b-web-1 container_scope=cimwiki scope=cimwiki', 'time=2026-12-06T23:34:24Z level=debug msg=\"Retrieved enable status\" container=cimwiki-sgw-wiki-wb19b-web-1 include_restarting=true include_stopped=false label=com.centurylinklabs.watchtower.enable val']. Human steps (runbook line for a hard-killed pre-update hold): check deploy-mode and deploy-run; when no post-update lock is held, run docker compose up -d web; clear deploy-mode by hand only after health passes; remove a *.partial checkpoint only after confirming no pre-update is running. After restart: /tmp cimwiki files=['cimwiki-post-update.lock']. b: pass exit code 0; run=f001af6342318d13; deploy-run=f001af6342318d13.",
+  "check_commit": "fe93bb0a0904fdadcf9c6bd26457f2ec4772a8fb",
+  "notes": "prototype; does not satisfy gate 6. WB-19b1 scoped Watchtower drill on the throwaway stack, loopback only. human_noticed=yes D6 hard-kill recovery: (a) old web killed in the pre-update hold, (b) new web killed in post-update. a: pass exit code 0; run=1f21125563e64e23; deploy-run=1f21125563e64e23; deploy-mode after kill='deploy 20261207T171421Z run=1f21125563e64e23\\n'; partial checkpoints=[]; killed container at kill=status=running exit=0 policy=no restarts=0 started=2026-12-07T17:14:24.725443304Z finished=2026-12-07T17:14:24.130991215Z; after pass=status=running exit=0 policy=no restarts=0 started=2026-12-07T17:14:24.725443304Z finished=2026-12-07T17:14:24.130991215Z; digest=sha256:a22b00e924a75adf934916c7c740309ad60e0eb6b0e6a8a2fee2fd4979549a97; pass lines naming it=['time=2026-12-07T17:14:19Z level=debug msg=\"Inspecting container\" container_id=98b6da6c2b0be0f3c0fc41026626b4dc629f9c4ec4fa6b47287816c7ae945f24 include_restarting=true include_stopped=false', 'time=2026-12-07T17:14:19Z level=debug msg=\"Retrieved container and image info\" container_id=98b6da6c2b0be0f3c0fc41026626b4dc629f9c4ec4fa6b47287816c7ae945f24 image=sha256:a22b00e924a75adf934916c7c74030', 'time=2026-12-07T17:14:19Z level=debug msg=\"Created new container instance\" container=cimwiki-sgw-wiki-lr19b-web-1 id=98b6da6c2b0b image=sha256:a22b00e924a75adf934916c7c740309ad60e0eb6b0e6a8a2fee2fd497', 'time=2026-12-07T17:14:19Z level=debug msg=\"Retrieved scope\" container=cimwiki-sgw-wiki-lr19b-web-1 include_restarting=true include_stopped=false label=com.centurylinklabs.watchtower.scope value=cimwik', 'time=2026-12-07T17:14:19Z level=debug msg=\"Container matched scope\" container=cimwiki-sgw-wiki-lr19b-web-1 container_scope=cimwiki scope=cimwiki', 'time=2026-12-07T17:14:19Z level=debug msg=\"Retrieved enable status\" container=cimwiki-sgw-wiki-lr19b-web-1 include_restarting=true include_stopped=false label=com.centurylinklabs.watchtower.enable val']. Restart cause: Watchtower, not this harness (the harness sends only docker kill and docker compose up -d web). The pass stops the old web for restart, runs its pre-update hook inside it, and the kill makes that hook exit 137; Watchtower then logs 'Pre-update command failed' and 'Starting container by ID' for the same container id, so the old web runs again with v1's digest. The observation 'the killed old web is no longer running' is expected to fail on that account, and the record keeps it as a finding. Human steps (runbook line for a hard-killed pre-update hold): check deploy-mode and deploy-run; when no post-update lock is held, run docker compose up -d web; clear deploy-mode by hand only after health passes; remove a *.partial checkpoint only after confirming no pre-update is running. After restart: /tmp cimwiki files=['cimwiki-post-update.lock']. b: pass exit code 0; run=5a642ede760bbb33; deploy-run=5a642ede760bbb33.",
   "observations": [
     {
       "actual": "0",
@@ -10,8 +10,8 @@
       "ok": true
     },
     {
-      "actual": "sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b41798a5",
-      "expected": "sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b41798a5",
+      "actual": "sha256:a22b00e924a75adf934916c7c740309ad60e0eb6b0e6a8a2fee2fd4979549a97",
+      "expected": "sha256:a22b00e924a75adf934916c7c740309ad60e0eb6b0e6a8a2fee2fd4979549a97",
       "name": "a: the old web runs v1's digest before the pass",
       "ok": true
     },
@@ -34,8 +34,8 @@
       "ok": true
     },
     {
-      "actual": "sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b41798a5",
-      "expected": "sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b41798a5",
+      "actual": "sha256:a22b00e924a75adf934916c7c740309ad60e0eb6b0e6a8a2fee2fd4979549a97",
+      "expected": "sha256:a22b00e924a75adf934916c7c740309ad60e0eb6b0e6a8a2fee2fd4979549a97",
       "name": "a: the killed container still runs v1's digest (no swap happened)",
       "ok": true
     },
@@ -64,8 +64,8 @@
       "ok": true
     },
     {
-      "actual": "sha256:8eea58440611f19d11b06b910de7f8f7fdaa4b47292af6fcb441a15d87ff2c35",
-      "expected": "sha256:8eea58440611f19d11b06b910de7f8f7fdaa4b47292af6fcb441a15d87ff2c35",
+      "actual": "sha256:c2e7004379504c9e3040d5892436a75a43ab4fb87af3bb7e8db3c910fe1c9b7d",
+      "expected": "sha256:c2e7004379504c9e3040d5892436a75a43ab4fb87af3bb7e8db3c910fe1c9b7d",
       "name": "a: web runs the image :live names after recovery (v2 after promote)",
       "ok": true
     },
@@ -124,8 +124,8 @@
       "ok": true
     },
     {
-      "actual": "f001af6342318d13",
-      "expected": "f001af6342318d13",
+      "actual": "5a642ede760bbb33",
+      "expected": "5a642ede760bbb33",
       "name": "b: deploy-run still holds the flag's run id",
       "ok": true
     },
@@ -136,18 +136,18 @@
       "ok": true
     },
     {
-      "actual": "sha256:8eea58440611f19d11b06b910de7f8f7fdaa4b47292af6fcb441a15d87ff2c35",
-      "expected": "sha256:8eea58440611f19d11b06b910de7f8f7fdaa4b47292af6fcb441a15d87ff2c35",
+      "actual": "sha256:c2e7004379504c9e3040d5892436a75a43ab4fb87af3bb7e8db3c910fe1c9b7d",
+      "expected": "sha256:c2e7004379504c9e3040d5892436a75a43ab4fb87af3bb7e8db3c910fe1c9b7d",
       "name": "b: web runs v2's digest after recovery",
       "ok": true
     }
   ],
   "prototype": true,
-  "ran_at": "2026-12-06T23:35:29Z",
+  "ran_at": "2026-12-07T17:15:24Z",
   "result": "fail",
   "schema": "cimwiki-evidence/1",
   "stack": {
-    "config_hash": "sha256:572fec7ab76085fa64ef4ebc59d335dbbfa420d142174c8217a0ed8063c76c21",
+    "config_hash": "sha256:2c3aa02dfef8b9a8afdb40441c3084ef2a02e159e1c2a8660179a17be165d40f",
     "database": "mariadb:11.4",
     "extensions": {
       "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
@@ -156,7 +156,7 @@
     "images": {
       "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
       "nginx": "nginx:1.27-alpine",
-      "web": "cimwiki-web-cimwiki-sgw-wiki-wb19b:local"
+      "web": "cimwiki-web-cimwiki-sgw-wiki-lr19b:local"
     },
     "mediawiki": "1.47.0",
     "overlays": []
