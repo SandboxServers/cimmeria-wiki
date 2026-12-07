@@ -330,6 +330,46 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertEqual(found, [
             "release.yml: job promote combines packages: write with contents: write"])
 
+    # LR-26 fix round: the parsed YAML values are scanned too, and escapes in a double-quoted
+    # expression are refused. Each exact-list assertion fails if the parsed-value scan is removed.
+
+    ESCAPE_MSG = ("uptime.yml: a double-quoted expression uses a \\x, \\u or line-break escape, "
+                  "write it without escapes")
+    OTHER_MSG = "uptime.yml: references secrets.OTHER_NAME, which this workflow may not use"
+    HOOK_PLAIN = "HOOK: ${{ secrets.UPTIME_ALERT_WEBHOOK }}"
+
+    def hook_fixture(self, value):
+        return UPTIME_FIXTURE.replace(self.HOOK_PLAIN, "HOOK: " + value, 1)
+
+    def test_escaped_secrets_word_in_double_quotes_is_rejected(self):
+        # \x73 decodes to "s": the raw text holds no "secrets." but the parsed value does.
+        found = self.fixture_problems(self.hook_fixture(r'"${{ \x73ecrets.OTHER_NAME }}"'))
+        self.assertEqual(found, [self.OTHER_MSG, self.ESCAPE_MSG])
+
+    def test_line_folded_secrets_word_in_double_quotes_is_rejected(self):
+        # A backslash before a line break joins "sec" and "rets" once the YAML is parsed.
+        value = '"${{ sec\\\n            rets.OTHER_NAME }}"'
+        found = self.fixture_problems(self.hook_fixture(value))
+        self.assertEqual(found, [self.OTHER_MSG, self.ESCAPE_MSG])
+
+    def test_escaped_tojson_of_secrets_is_rejected(self):
+        found = self.fixture_problems(self.hook_fixture(r'"${{ toJSON(\x73ecrets) }}"'))
+        self.assertEqual(found, [TOKEN_MSG, self.ESCAPE_MSG])
+
+    def test_unicode_escaped_secrets_word_is_rejected(self):
+        escaped = '"${{ ' + chr(92) + 'u0073ecrets.OTHER_NAME }}"'
+        found = self.fixture_problems(self.hook_fixture(escaped))
+        self.assertEqual(found, [self.OTHER_MSG, self.ESCAPE_MSG])
+
+    def test_escape_outside_an_expression_is_allowed(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace("name: uptime\n", 'name: "up\\x74ime"\n', 1))
+        self.assertEqual(found, [])
+
+    def test_secret_named_in_raw_and_parsed_text_is_reported_once(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace(
+            "HOOK: ${{ secrets.UPTIME_ALERT_WEBHOOK }}", "HOOK: ${{ secrets.OTHER_NAME }}", 1))
+        self.assertEqual(found, [self.OTHER_MSG])
+
 
 if __name__ == "__main__":
     unittest.main()

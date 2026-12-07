@@ -22,6 +22,8 @@ SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)", re.IGNORECASE)
 # Any secrets token not directly followed by .NAME (secrets['X'], toJSON(secrets), secrets . X,
 # a bare secrets: key) hides the name from SECRET, so it is refused outright.
 SECRET_INDEX = re.compile(r"(?<![\w.])secrets\b(?!\.[A-Za-z_])", re.IGNORECASE)
+# A YAML escape (\x, \u, \U or a backslash before a line break) inside a double-quoted scalar.
+ESCAPE = re.compile(r"\\(?:[xuU]|\r?\n)")
 # GITHUB_TOKEN is allowed in every workflow. The uptime alert webhook is allowed only in uptime.yml,
 # and only while that workflow's triggers are exactly schedule and/or workflow_dispatch.
 UPTIME_WORKFLOW = "uptime.yml"
@@ -50,6 +52,52 @@ def _pairs(node):
     elif isinstance(node, list):
         for item in node:
             yield from _pairs(item)
+
+
+def _strings(node):
+    """Yield every string key and value in a parsed YAML tree, list items included."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield from _strings(key)
+            yield from _strings(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _strings(item)
+
+
+def _scalar_nodes(node, seen=None):
+    """Yield every scalar node of a composed YAML tree, each once (aliases resolve to one node)."""
+    seen = set() if seen is None else seen
+    if id(node) in seen:
+        return
+    seen.add(id(node))
+    if isinstance(node, yaml.MappingNode):
+        for key, value in node.value:
+            yield from _scalar_nodes(key, seen)
+            yield from _scalar_nodes(value, seen)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            yield from _scalar_nodes(item, seen)
+    elif isinstance(node, yaml.ScalarNode):
+        yield node
+
+
+def _escape_problems(name: str, text: str) -> list[str]:
+    """Refuse \\x, \\u, \\U and backslash-newline escapes in a double-quoted scalar holding ${{.
+
+    YAML decodes those escapes, so `\\x73ecrets` reads as `secrets` after parsing while the raw
+    text never contains the word. The parsed-value scan catches the name; this refuses the trick.
+    """
+    for node in _scalar_nodes(yaml.compose(text, Loader=yaml.SafeLoader)):
+        if node.style != '"':
+            continue
+        raw = text[node.start_mark.index:node.end_mark.index]
+        if ("${{" in raw or "${{" in node.value) and ESCAPE.search(raw):
+            return [f"{name}: a double-quoted expression uses a \\x, \\u or line-break escape, "
+                    "write it without escapes"]
+    return []
 
 
 def _triggers(data):
@@ -204,18 +252,26 @@ def _check_file(path: Path) -> list[str]:
             if not PREFER_INDEX_FALSE.search(command):
                 found.append(f"{name}: docker buildx imagetools create lacks --prefer-index=false")
 
-    for secret in SECRET.findall(text):
+    # Each rule scans the raw text (comments included) and every parsed string, so a YAML escape
+    # such as "\x73ecrets" cannot hide a name. A secret named in both places is reported once.
+    texts = [text, *_strings(data)]
+    names: dict[str, str] = {}
+    for source in texts:
+        for secret in SECRET.findall(source):
+            names.setdefault(secret.upper(), secret)
+    for secret in names.values():
         if not _secret_allowed(name, triggers, secret):
             found.append(f"{name}: references secrets.{secret}, which this workflow may not use")
-    if SECRET_INDEX.search(text):
+    if any(SECRET_INDEX.search(source) for source in texts):
         found.append(f"{name}: references secrets without a direct .NAME (indexed, spread or passed "
                      "whole), name each secret as secrets.NAME")
     for job_name, job in _jobs(data):
         if any(key == "secrets" for key, _ in _pairs(job)):
             found.append(f"{name}: job {job_name} passes secrets by key (secrets: inherit or a map), "
                          "name each secret as secrets.NAME")
-    if LOCAL_ONLY.search(text):
+    if any(LOCAL_ONLY.search(source) for source in texts):
         found.append(f"{name}: contains --local-only or -LocalOnly, which are for local drills only")
+    found.extend(_escape_problems(name, text))
     return found
 
 
