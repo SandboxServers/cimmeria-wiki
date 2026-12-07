@@ -199,6 +199,14 @@ Invoke-TextCase 'single-class value under an ordinary secret-like key is not fla
 Invoke-TextCase 'prose under an ordinary secret-like key is not flagged' 'deploy/app.conf' 'secret_note = rotate the key every quarter' 0
 Invoke-TextCase 'PHP concatenation split over two lines is joined and flagged' $php ('$wgSecretKey = ''' + $secretHex.Substring(0, 8) + ''' .' + "`n" + '''' + $secretHex.Substring(8, 8) + ''';' + "`n") 1
 Invoke-TextCase 'PHP placeholder word with three segments is not whitelisted' $php ('$wgSecretKey = ''' + [string]::Join('-', @('changeme', 'set', 'by', 'ops', 'now')) + ''';' + "`n") 1
+# LR-03b fix B5: only $NAME, ${NAME} and $( are references; {{ counts only at the start (${{ ... }}).
+# A bcrypt-style $2y$ value is a literal. Values are built at run time.
+$bcryptLike = '$2y$10$' + $secretHex.Substring(0, 22)
+$midBraces = 'ab{{' + $secretHex.Substring(0, 16) + '}}'
+Invoke-TextCase 'bcrypt-style $2y$ secret value is flagged' 'deploy/values.yaml' ('secretKey: ' + $bcryptLike + "`n") 1
+Invoke-TextCase 'secret with {{ inside the value is flagged' 'deploy/app.env' ('CIMWIKI_SECRET_KEY=' + $midBraces + "`n") 1
+Invoke-TextCase 'secret read with a $( command substitution is not flagged' 'deploy/app.env' 'CIMWIKI_SECRET_KEY=$(cat /run/secrets/key)' 0
+Invoke-TextCase 'YAML secret with a leading ${{ expression is not flagged' 'deploy/values.yaml' 'secretKey: ${{ secrets.CIMWIKI_SECRET_KEY }}' 0
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }

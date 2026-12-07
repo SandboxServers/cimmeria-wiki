@@ -209,7 +209,7 @@ $secrets = @(
 # run of 12 or more token characters (after an optional Bearer, Basic or Token prefix) and it is not
 # a placeholder. A placeholder must be the WHOLE value, so a real value that only contains example,
 # todo or your- is still flagged. Environment reads (getenv, env(), $_ENV, $_SERVER), references
-# (${VAR}, $VAR, ${{ ... }}) and empty values are not literals.
+# ($VAR, ${VAR}, $(...), a leading ${{ ... }}) and empty values are not literals.
 $secretKeyword = '(?:secret|pass(?:word|wd|phrase)?|pwd|key|token|salt|signing|credential|auth)'
 # A placeholder word may carry at most two dash or underscore segments, so a split real value is not whitelisted.
 $placeholder = '(?i)^(?:<[^<>]*>|\$\{[^{}]*\}|x{4,}|\*{4,}|\.{3,}|redacted|(?:change[_-]?me|replace[_-]?me|placeholder|dummy|example|todo)(?:[_-][a-z0-9]{1,11}){0,2}|your(?:[_-][a-z0-9]{1,11}){0,2}[_-]here)\z'
@@ -260,7 +260,9 @@ function Get-LineValue([string]$Raw) {
         $v = [regex]::Replace($v, '\s+#.*$', '')
     }
     $v = $v.Trim()
-    if ($v -match '^[\x22\x27]?\$' -or $v -match '\{\{') { return '' }
+    # A reference is only $NAME, ${NAME}, a $( command substitution or a ${{ ... }} expression at the start.
+    # A {{ elsewhere in the value is not a reference, and a $2y$ bcrypt-style value is a literal.
+    if ($v -match '^[\x22\x27]?(?:\$[A-Za-z_]\w*|\$\{\w+\}|\$\(|\$\{\{)') { return '' }
     return $v
 }
 function Test-PhpLiterals([string]$Text) {
