@@ -17,6 +17,8 @@ Each case ends with docker compose up -d web, as an operator would after a hard 
   compose up -d web restarts the web. compose starts the image :live names, which is v2 after the promote, and
   the digest check records which image answered. The flag is cleared once health passes. The killed container is recorded
   with its restart policy and restart count, because the first run showed it still running after the kill.
+  Watchtower starts the same container id again when the kill makes its pre-update hook fail (see the notes
+  text of case a), so the 'no longer running' observation is a recorded finding, not a harness fault.
 - (b) Post-update hold. db is paused once the new checkpoint exists (pre-update has finished), so the swapped
   NEW web blocks in post-update's update.php. When the new web runs v2's digest and the post-update lock is held,
   docker kill stops the new web. Then db is unpaused and docker compose up -d web restarts it. deploy-mode must
@@ -127,6 +129,11 @@ class DeployDrillsDTest(ContractTest):
                  f"deploy-mode after kill={flag_after!r}; partial checkpoints={partial}; "
                  f"killed container at kill={facts_at_kill}; after pass={facts_after}; "
                  f"digest={sup.image_of(old)}; pass lines naming it={named}. "
+                 "Restart cause: Watchtower, not this harness (the harness sends only docker kill and docker compose up -d web). "
+                 "The pass stops the old web for restart, runs its pre-update hook inside it, and the kill makes that hook "
+                 "exit 137; Watchtower then logs 'Pre-update command failed' and 'Starting container by ID' for the same "
+                 "container id, so the old web runs again with v1's digest. The observation 'the killed old web is no longer "
+                 "running' is expected to fail on that account, and the record keeps it as a finding. "
                  "Human steps (runbook line for a hard-killed pre-update hold): check deploy-mode and deploy-run; "
                  "when no post-update lock is held, run docker compose up -d web; clear deploy-mode by hand only "
                  "after health passes; remove a *.partial checkpoint only after confirming no pre-update is running.")

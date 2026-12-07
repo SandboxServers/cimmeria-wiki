@@ -36,6 +36,11 @@ if [ -e "$FLAGS/deploy-mode" ]; then
 	esac
 fi
 
+# A FAILED marker from an earlier start names a run whose line is already logged. This start may be the same run
+# (a restart during a hold keeps its id), so the marker is cleared here, before the hook starts. The two runs
+# this start makes (this background one and the Watchtower label one) then still dedupe against each other.
+rm -f "$FLAGS/post-update-logged-run" 2>/dev/null || true
+
 /cimwiki/hooks/post-update.sh &
 
 exec docker-php-entrypoint "$@"
