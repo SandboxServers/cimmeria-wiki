@@ -17,16 +17,16 @@ PROTOTYPE = True
 PIN = re.compile(r"^[0-9a-f]{40}$")
 # Deliberately scans the raw text, comments included, not the parsed tree: a
 # secret named in a comment is still a leak risk and should be reviewed.
-SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
-# Indexing (secrets['NAME'], secrets[expr]) hides the name from SECRET, so it is refused outright.
-SECRET_INDEX = re.compile(r"(?<![\w.])secrets\s*\[")
+# Contexts are case-insensitive in GitHub expressions, so the matching is too.
+SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)", re.IGNORECASE)
+# Any secrets token not directly followed by .NAME (secrets['X'], toJSON(secrets), secrets . X,
+# a bare secrets: key) hides the name from SECRET, so it is refused outright.
+SECRET_INDEX = re.compile(r"(?<![\w.])secrets\b(?!\.[A-Za-z_])", re.IGNORECASE)
 # GITHUB_TOKEN is allowed in every workflow. The uptime alert webhook is allowed only in uptime.yml,
 # and only while that workflow's triggers are exactly schedule and/or workflow_dispatch.
 UPTIME_WORKFLOW = "uptime.yml"
 UPTIME_SECRET = "UPTIME_ALERT_WEBHOOK"
 UPTIME_TRIGGERS = {"schedule", "workflow_dispatch"}
-# actions: read (Actions API access) is granted only to uptime.yml, for the previous run's conclusion.
-ACTIONS_READ_WORKFLOWS = {UPTIME_WORKFLOW}
 # WB-19a: the local-only waiver (release.ps1 promote -LocalOnly, check_promote --local-only) is for local
 # drills and contract tests only. It must never appear in a workflow, so a CI promote cannot skip the pinned rule.
 # Case-insensitive, and an abbreviation counts: -Local, -LocalO, -localonly, --local (a prefix of --local-only).
@@ -76,10 +76,27 @@ def _actions_access(permissions):
     return isinstance(permissions, dict) and permissions.get("actions") in ("read", "write")
 
 
+def _uptime_permission_problems(where, granted):
+    """Problems with one uptime.yml permissions block: read scopes only, and actions: read or absent.
+
+    A missing block (None) is reported by the top-level permissions check instead.
+    """
+    if granted is None:
+        return []
+    if not isinstance(granted, dict):
+        return [f"{where} is {granted}, {UPTIME_WORKFLOW} may only grant read scopes"]
+    found = []
+    for scope, value in granted.items():
+        allowed = ("read",) if scope == "actions" else ("read", "none")
+        if value not in allowed:
+            found.append(f"{where} sets {scope}: {value}, {UPTIME_WORKFLOW} may only read")
+    return found
+
+
 def _secret_allowed(name, triggers, secret):
-    if secret == "GITHUB_TOKEN":
+    if secret.upper() == "GITHUB_TOKEN":
         return True
-    return (name == UPTIME_WORKFLOW and secret == UPTIME_SECRET
+    return (name == UPTIME_WORKFLOW and secret.upper() == UPTIME_SECRET
             and bool(triggers) and set(triggers) <= UPTIME_TRIGGERS)
 
 
@@ -122,7 +139,9 @@ def _statements(text: str, pattern: re.Pattern) -> list[str]:
 def _check_permissions(name: str, data: dict) -> list[str]:
     found = []
     for where, granted in _grant_scopes(data):
-        if _actions_access(granted) and name not in ACTIONS_READ_WORKFLOWS:
+        if name == UPTIME_WORKFLOW:
+            found.extend(f"{name}: {msg}" for msg in _uptime_permission_problems(where, granted))
+        elif _actions_access(granted):
             found.append(f"{name}: {where} grants Actions access, only {UPTIME_WORKFLOW} may")
         if _grants(granted, "id-token"):
             if name != "release.yml":
@@ -189,7 +208,12 @@ def _check_file(path: Path) -> list[str]:
         if not _secret_allowed(name, triggers, secret):
             found.append(f"{name}: references secrets.{secret}, which this workflow may not use")
     if SECRET_INDEX.search(text):
-        found.append(f"{name}: indexes secrets[...], name each secret as secrets.NAME instead")
+        found.append(f"{name}: references secrets without a direct .NAME (indexed, spread or passed "
+                     "whole), name each secret as secrets.NAME")
+    for job_name, job in _jobs(data):
+        if any(key == "secrets" for key, _ in _pairs(job)):
+            found.append(f"{name}: job {job_name} passes secrets by key (secrets: inherit or a map), "
+                         "name each secret as secrets.NAME")
     if LOCAL_ONLY.search(text):
         found.append(f"{name}: contains --local-only or -LocalOnly, which are for local drills only")
     return found
