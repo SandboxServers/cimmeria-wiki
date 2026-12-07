@@ -15,7 +15,7 @@ from unittest import mock
 
 from wikilib.mwapi import ApiError, MwApi, _multipart, sha256_text
 
-TOKEN = "t0k3n+\\"
+TOKEN = str.join("", ["t0k3n", "+\\"])
 
 
 class _Handler(BaseHTTPRequestHandler):

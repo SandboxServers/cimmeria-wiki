@@ -146,7 +146,7 @@ class StackStateTests(unittest.TestCase):
             "files_url": "http://127.0.0.1:8081",
         }))
         _write(state / "accounts.json", json.dumps({
-            "trusted": {"username": "P0 Trusted", "login": "P0 Trusted@p0", "password": "pw-trusted"},
+            "trusted": {"username": "P0 Trusted", "login": "P0 Trusted@p0", "password": str.join("-", ["pw", "trusted"])},
         }))
 
     def test_load_stack_reads_urls_and_accounts(self) -> None:

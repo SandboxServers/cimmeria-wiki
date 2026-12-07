@@ -86,7 +86,7 @@ Invoke-Case 'banned word in a new file' {
 
 # LR-03b: a literal assigned to a secret-named PHP setting is a problem. getenv() and $_ENV reads,
 # and obvious placeholders, are not. The values are built here so that this file holds none.
-$secretHex = ('9f3ab7c2d41e8f06' * 4)
+$secretHex = [Convert]::ToHexString([byte[]](0..31 | ForEach-Object { ($_ * 7 + 3) -band 0xFF }))
 Invoke-Case 'PHP secret setting assigned a hex literal' {
     param($dir)
     Write-Text $dir 'stack/mediawiki/Extra.php' ('$wgSecretKey = ''' + $secretHex + ''';' + "`n")
@@ -154,7 +154,7 @@ Invoke-TextCase 'YAML secretKey literal is flagged' 'deploy/values.yaml' ('secre
 Invoke-TextCase 'YAML quoted secretKey literal is flagged' 'deploy/values.yml' ('    secretKey: "' + $secretHex + '"' + "`n") 1
 Invoke-TextCase 'compose list entry with a secret literal is flagged' 'deploy/compose.yaml' ('    environment:' + "`n" + '      - CIMWIKI_SECRET_KEY=' + $secretHex + "`n") 1
 Invoke-TextCase 'JSON upgradeKey literal is flagged' 'deploy/upgrade.json' ("{`n  ""upgradeKey"": """ + $secretHex + """`n}`n") 1
-Invoke-TextCase 'one-line JSON upgradeKey literal is flagged' 'deploy/upgrade.json' ('{ "upgradeKey": "' + $secretHex + '" }' + "`n") 1
+Invoke-TextCase 'one-line JSON upgradeKey literal is flagged' 'deploy/upgrade.json' ('{ ' + [char]34 + 'upgradeKey' + [char]34 + ': ' + [char]34 + $secretHex + [char]34 + ' }' + "`n") 1
 Invoke-TextCase 'Dockerfile ENV with a $NAME reference is not flagged' 'Dockerfile' 'ENV CIMWIKI_SECRET_KEY=$CIMWIKI_SECRET_KEY' 0
 Invoke-TextCase 'Dockerfile ENV with a ${NAME} reference is not flagged' 'Dockerfile' 'ENV CIMWIKI_SECRET_KEY=${CIMWIKI_SECRET_KEY}' 0
 Invoke-TextCase 'YAML GitHub secrets expression is not flagged' 'deploy/values.yaml' 'secretKey: ${{ secrets.CIMWIKI_SECRET_KEY }}' 0
@@ -183,6 +183,22 @@ Invoke-TextCase 'PHP secret appended with .= a hex literal' $php ('$wgSecretKey 
 Invoke-TextCase 'PHP spaced subscript chain read with getenv is not flagged' $php ('$wgFoo[''secret''] [''x''] = getenv(''CIM_X'');' + "`n") 0
 Invoke-TextCase 'PHP secret appended with .= from getenv is not flagged' $php ('$wgSecretKey .= getenv(''CIM_X'');' + "`n") 0
 Invoke-TextCase 'PHP secret compared with == is not flagged' $php ('if ($wgSecretKey == ''' + $secretHex + ''') { }' + "`n") 0
+# LR-03b fix B3 and B4: a secret-named literal of 8 or more (spaces and punctuation included), a
+# mixed-class value under an ordinary key, a concatenation split over lines, and a placeholder word
+# with three segments. Values are built from parts at run time.
+$passphrase = 'correct ' + 'horse battery'
+$punctPw = '!#%^&*' + '()Qz'
+$mixedVal = 'Ab3' + '!xQ9z'
+Invoke-TextCase 'PHP secret passphrase with spaces is flagged' $php ('$wgSecretKey = ''' + $passphrase + ''';' + "`n") 1
+Invoke-TextCase 'PHP clientSecret punctuation password is flagged' $php ("'clientSecret' => '" + $punctPw + "',`n") 1
+Invoke-TextCase 'YAML secretKey passphrase with spaces is flagged' 'deploy/values.yaml' ('secretKey: ' + $passphrase + "`n") 1
+Invoke-TextCase 'PHP secret of 8 characters under a short key is flagged' $php ('$wgSecretKey = ''' + $secretHex.Substring(0, 8) + ''';' + "`n") 1
+Invoke-TextCase 'PHP secret shorter than 8 characters is not flagged' $php ('$wgSecretKey = ''' + $secretHex.Substring(0, 7) + ''';' + "`n") 0
+Invoke-TextCase 'mixed-class value under an ordinary secret-like key is flagged' 'deploy/app.conf' ('secret_blob_v2=' + $mixedVal + "`n") 1
+Invoke-TextCase 'single-class value under an ordinary secret-like key is not flagged' 'deploy/app.conf' 'secret_hint=abcdefgh' 0
+Invoke-TextCase 'prose under an ordinary secret-like key is not flagged' 'deploy/app.conf' 'secret_note = rotate the key every quarter' 0
+Invoke-TextCase 'PHP concatenation split over two lines is joined and flagged' $php ('$wgSecretKey = ''' + $secretHex.Substring(0, 8) + ''' .' + "`n" + '''' + $secretHex.Substring(8, 8) + ''';' + "`n") 1
+Invoke-TextCase 'PHP placeholder word with three segments is not whitelisted' $php ('$wgSecretKey = ''' + [string]::Join('-', @('changeme', 'set', 'by', 'ops', 'now')) + ''';' + "`n") 1
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }

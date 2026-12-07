@@ -211,16 +211,19 @@ $secrets = @(
 # todo or your- is still flagged. Environment reads (getenv, env(), $_ENV, $_SERVER), references
 # (${VAR}, $VAR, ${{ ... }}) and empty values are not literals.
 $secretKeyword = '(?:secret|pass(?:word|wd|phrase)?|pwd|key|token|salt|signing|credential|auth)'
-$placeholder = '(?i)^(?:<[^<>]*>|\$\{[^{}]*\}|x{4,}|\*{4,}|\.{3,}|redacted|(?:change[_-]?me|replace[_-]?me|placeholder|dummy|example|todo)(?:[_-][a-z0-9]{1,11})*|your(?:[_-][a-z0-9]{1,11})*[_-]here)\z'
+# A placeholder word may carry at most two dash or underscore segments, so a split real value is not whitelisted.
+$placeholder = '(?i)^(?:<[^<>]*>|\$\{[^{}]*\}|x{4,}|\*{4,}|\.{3,}|redacted|(?:change[_-]?me|replace[_-]?me|placeholder|dummy|example|todo)(?:[_-][a-z0-9]{1,11}){0,2}|your(?:[_-][a-z0-9]{1,11}){0,2}[_-]here)\z'
 # A quoted string, then a right-hand side that stops at an unquoted comma, semicolon or line end.
 # Brackets nest two levels, so hex2bin(substr('...', 0, 32)) is read whole.
 $quoted = '(?:''(?:[^''\\\r\n]|\\.)*''|"(?:[^"\\\r\n]|\\.)*")'
 $nested2 = '\((?:[^()''"\r\n]|' + $quoted + ')*\)'
 $nested1 = '\((?:[^()''"\r\n]|' + $quoted + '|' + $nested2 + ')*\)'
-$rhsPattern = [regex]('\G(?:[^;,()''"\r\n]|' + $quoted + '|' + $nested1 + ')*')
+# The right-hand side runs to the ';' (a newline does not end it, so a split concatenation is joined),
+# and stops early at a ',' or a closing bracket.
+$rhsPattern = [regex]('\G(?:[^;,()\[\]{}''"]|' + $quoted + '|' + $nested1 + ')*')
 # Operators: => and = (not == or != or <=). A define() call takes the value after its comma.
 # Bracket chains after the key ($wg['secret']['value'] =, $x['secret'] ['y'] =) and the .= append.
-$phpStart = [regex]('(?i)(?:define\(\s*[''"]\w*' + $secretKeyword + '\w*[''"]\s*,\s*|\w*' + $secretKeyword + '\w*[''"]?\s*[\])]?\s*(?:\[\s*[''"]?[\w.-]*[''"]?\s*\]\s*)*(?<![!<>=])(?:=>|\.?=(?!=))\s*)')
+$phpStart = [regex]('(?i)(?:define\(\s*[''"](?<k>\w*' + $secretKeyword + '\w*)[''"]\s*,\s*|(?<k>\w*' + $secretKeyword + '\w*)[''"]?\s*[\])]?\s*(?:\[\s*[''"]?[\w.-]*[''"]?\s*\]\s*)*(?<![!<>=])(?:=>|\.?=(?!=))\s*)')
 $heredoc = [regex]'\G<<<[ \t]*[''"]?(\w+)[''"]?\r?\n([\s\S]*?)\r?\n[ \t]*\1\b'
 $lineAssign = [regex]('(?im)^[ \t]*(?:-[ \t]+)?(?:export[ \t]+|ENV[ \t]+|ARG[ \t]+)?["'']?([\w.-]*' + $secretKeyword + '[\w.-]*)["'']?[ \t]*[:=][ \t]*([^\r\n]*)\r?$')
 $lineSpace = [regex]('(?im)^[ \t]*(?:ENV|ARG)[ \t]+([\w.-]*' + $secretKeyword + '[\w.-]*)[ \t]+([^\r\n]+)\r?$')
@@ -228,14 +231,24 @@ $jsonPair = [regex]('(?i)"([\w.-]*' + $secretKeyword + '[\w.-]*)"\s*:\s*(' + $qu
 # Scope: every tracked text file (the binary image types are skipped), so a literal in .py, .conf,
 # .ini, .toml, .lua, .js, .txt, .md, .php.* or *.example is checked as well as the formats named above.
 $secretScope = '(?i)^(?!.*\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|tar|woff2?)$).+$'
-function Test-LiteralSecret([string]$Value) {
+# A key is secret-named when its name ends with a secret keyword (SECRET_MSG is not; DB_PASSWORD is).
+function Test-SecretName([string]$Name) { return [regex]::IsMatch($Name, '(?i)' + $secretKeyword + '$') }
+# A literal under a secret-named key is any non-placeholder value of 8 or more characters, spaces included.
+# Elsewhere a single word is a literal when it holds a run of 12 token characters or three of the four
+# character classes (lower, upper, digit, symbol); a value with spaces is prose.
+function Test-LiteralSecret([string]$Value, [bool]$Named = $false) {
     $v = [regex]::Replace($Value.Trim(), '(?i)^(?:bearer|basic|token)[ \t]+', '')
-    if ($v.Length -lt 12 -or $v -match $placeholder) { return $false }
+    if ($v.Length -lt 8 -or $v -match $placeholder) { return $false }
     # An environment variable name (UPPER_CASE with underscores) is a reference by name, not a value.
     if ($v -cmatch '^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$') { return $false }
-    # A value with spaces is prose, not a token; the token run is checked on the single-word values.
+    if ($Named) { return $true }
     if ($v -match '\s') { return $false }
-    return [regex]::IsMatch($v, '[A-Za-z0-9+/=_\-]{12,}')
+    if ($v.Length -ge 12 -and [regex]::IsMatch($v, '[A-Za-z0-9+/=_\-]{12,}')) { return $true }
+    $classes = 0
+    foreach ($class in @('[a-z]', '[A-Z]', '[0-9]', '[^A-Za-z0-9\s]')) {
+        if ($v -cmatch $class) { $classes++ }
+    }
+    return ($classes -ge 3)
 }
 function Get-LineValue([string]$Raw) {
     $v = ($Raw.Trim() -replace ',$', '').Trim()
@@ -253,17 +266,18 @@ function Get-LineValue([string]$Raw) {
 function Test-PhpLiterals([string]$Text) {
     foreach ($start in $phpStart.Matches($Text)) {
         $pos = $start.Index + $start.Length
+        $named = Test-SecretName $start.Groups['k'].Value
         $doc = $heredoc.Match($Text, $pos)
         if ($doc.Success) {
-            if (Test-LiteralSecret $doc.Groups[2].Value) { return $true }
+            if (Test-LiteralSecret $doc.Groups[2].Value $named) { return $true }
             continue
         }
         $rhs = $rhsPattern.Match($Text, $pos).Value
         $clean = [regex]::Replace($rhs, 'getenv\s*\([^()]*\)|\benv\s*\([^()]*\)|\$_(?:ENV|SERVER)\s*\[[^\]]*\]', ' ')
         $parts = @([regex]::Matches($clean, '''((?:[^''\\]|\\.)*)''|"((?:[^"\\]|\\.)*)"') | ForEach-Object {
             if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
-        foreach ($part in $parts) { if (Test-LiteralSecret $part) { return $true } }
-        if ($parts.Count -gt 1 -and (Test-LiteralSecret ($parts -join ''))) { return $true }
+        foreach ($part in $parts) { if (Test-LiteralSecret $part $named) { return $true } }
+        if ($parts.Count -gt 1 -and (Test-LiteralSecret ($parts -join '') $named)) { return $true }
     }
     return $false
 }
@@ -273,7 +287,7 @@ function Test-LineLiterals([string]$Text, [bool]$QuotedOnly) {
     foreach ($m in @($lineAssign.Matches($Text)) + @($lineSpace.Matches($Text)) + @($jsonPair.Matches($Text))) {
         $raw = $m.Groups[2].Value.Trim()
         if ($QuotedOnly -and $raw -notmatch '^[\x22\x27]') { continue }
-        if (Test-LiteralSecret (Get-LineValue $raw)) { return $true }
+        if (Test-LiteralSecret (Get-LineValue $raw) (Test-SecretName $m.Groups[1].Value)) { return $true }
     }
     return $false
 }
