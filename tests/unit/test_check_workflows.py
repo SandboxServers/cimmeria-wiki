@@ -427,6 +427,25 @@ class BuildStepSecrets(unittest.TestCase):
                          + command + " ${{ secrets.CIMWIKI_KEY }}\n")
                 self.assertIn(build_message(2, "CIMWIKI_KEY"), self.image_problems(steps))
 
+    def test_more_build_forms_with_secret_are_rejected(self):
+        # LR-03b nit: compose build, image build, buildx bake and the bake action are build steps.
+        forms = {
+            "compose build": "        run: docker compose build web ${{ secrets.CIMWIKI_KEY }}\n",
+            "image build": "        run: docker image build -t example:test . ${{ secrets.CIMWIKI_KEY }}\n",
+            "buildx bake": "        run: docker buildx bake web ${{ secrets.CIMWIKI_KEY }}\n",
+            "bake action": ("        uses: docker/bake-action@example # v1\n"
+                            "        env:\n          KEY: ${{ secrets.CIMWIKI_KEY }}\n"),
+        }
+        for form, step in forms.items():
+            with self.subTest(form=form):
+                found = self.image_problems(IMAGE_CHECKOUT + "      - name: Build\n" + step)
+                self.assertIn(build_message(2, "CIMWIKI_KEY"), found)
+
+    def test_compose_up_with_secret_is_not_a_build_step(self):
+        steps = (IMAGE_CHECKOUT + "      - name: Start\n"
+                 "        run: docker compose up -d ${{ secrets.CIMWIKI_KEY }}\n")
+        self.assertEqual(self.image_problems(steps), [IMAGE_REFERENCE_MSG])
+
     def test_build_step_with_github_token_passes(self):
         steps = (IMAGE_CHECKOUT + "      - name: Build\n        env:\n"
                  "          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n"

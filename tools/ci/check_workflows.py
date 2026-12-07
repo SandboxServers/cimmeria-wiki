@@ -40,10 +40,14 @@ IMAGETOOLS_CREATE = re.compile(r"imagetools\s+create\b")
 PREFER_INDEX_FALSE = re.compile(r"--prefer-index=false\b")
 IDENTITY = re.compile(
     r'--certificate-identity\s+"?[^\s"]*SandboxServers/cimmeria-wiki[^\s"]*@refs/heads/main')
-# LR-03b: a step that builds or pushes an image (docker build, buildx, docker push, the build-push
-# action or imagetools create) may name no secret except GITHUB_TOKEN, for the registry login.
+# LR-03b: a step that builds or pushes an image (docker build, docker image build, docker compose
+# build, buildx (including buildx bake), docker push, the build-push or bake action, or imagetools
+# create) may name no secret except GITHUB_TOKEN, for the registry login. Out of scope: builds run
+# through a script file, bash or make. A build secret (docker build --secret) is never allowed here;
+# any build secret needs an explicit named allowlist entry in this file, reviewed with the workflow.
 BUILD_STEP = re.compile(
-    r"\b(?:docker\s+(?:build|buildx|push)|buildx|build-push-action|imagetools\s+create)\b",
+    r"\b(?:docker\s+(?:build|buildx|push|image\s+build|compose\s+build)|buildx|"
+    r"build-push-action|bake-action|imagetools\s+create)\b",
     re.IGNORECASE)
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 
