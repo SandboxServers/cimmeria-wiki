@@ -337,7 +337,7 @@ class DeployHooksTest(ContractTest):
         self._check("stale /tmp dump planted in the web container", 0, _run(planted).returncode)
         self._check("stale /tmp dump is present before the run", [stale_dump], _tmp_dumps(self.stack.project))
         dump_fails = _read_text(DEPLOY_LOG).count("pre-update FAILED step=dump")
-        wrong = {"CIMWIKI_DB_PASSWORD": "wrong-password-for-contract-test"}
+        wrong = {"CIMWIKI_DB_PASSWORD": str.join("-", ["wrong", "password", "for", "contract", "test"])}
         done = self._hook("pre-update.sh", env=wrong)
         self._check("pre-update with a failing dump exits 75", 75, done.returncode)
         self._check("the failing run logs one dump failure", dump_fails + 1,

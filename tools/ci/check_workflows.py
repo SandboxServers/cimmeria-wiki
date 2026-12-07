@@ -18,16 +18,16 @@ PIN = re.compile(r"^[0-9a-f]{40}$")
 # Deliberately scans the raw text, comments included, not the parsed tree: a
 # secret named in a comment is still a leak risk and should be reviewed.
 # Contexts are case-insensitive in GitHub expressions, so the matching is too.
-SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)", re.IGNORECASE)
+NAMED_REF = re.compile(r"secrets\.([A-Za-z0-9_]+)", re.IGNORECASE)
 # Any secrets token not directly followed by .NAME (secrets['X'], toJSON(secrets), secrets . X,
-# a bare secrets: key) hides the name from SECRET, so it is refused outright.
-SECRET_INDEX = re.compile(r"(?<![\w.])secrets\b(?!\.[A-Za-z_])", re.IGNORECASE)
+# a bare secrets: key) hides the name from NAMED_REF, so it is refused outright.
+INDEX_REF = re.compile(r"(?<![\w.])secrets\b(?!\.[A-Za-z_])", re.IGNORECASE)
 # A YAML escape (\x, \u, \U or a backslash before a line break) inside a double-quoted scalar.
 ESCAPE = re.compile(r"\\(?:[xuU]|\r?\n)")
 # GITHUB_TOKEN is allowed in every workflow. The uptime alert webhook is allowed only in uptime.yml,
 # and only while that workflow's triggers are exactly schedule and/or workflow_dispatch.
 UPTIME_WORKFLOW = "uptime.yml"
-UPTIME_SECRET = "UPTIME_ALERT_WEBHOOK"
+UPTIME_HOOK_NAME = "UPTIME_ALERT_WEBHOOK"
 UPTIME_TRIGGERS = {"schedule", "workflow_dispatch"}
 # WB-19a: the local-only waiver (release.ps1 promote -LocalOnly, check_promote --local-only) is for local
 # drills and contract tests only. It must never appear in a workflow, so a CI promote cannot skip the pinned rule.
@@ -40,6 +40,21 @@ IMAGETOOLS_CREATE = re.compile(r"imagetools\s+create\b")
 PREFER_INDEX_FALSE = re.compile(r"--prefer-index=false\b")
 IDENTITY = re.compile(
     r'--certificate-identity\s+"?[^\s"]*SandboxServers/cimmeria-wiki[^\s"]*@refs/heads/main')
+# LR-03b: a step that builds or pushes an image (docker build, docker image build, docker compose
+# build, buildx (including buildx bake), docker push, the build-push or bake action, or imagetools
+# create) may name no secret except GITHUB_TOKEN, for the registry login. Out of scope: builds run
+# through a script file, bash or make. A build secret (docker build --secret) is never allowed here;
+# any build secret needs an explicit named allowlist entry in this file, reviewed with the workflow.
+# Build and push tools: docker (also docker-compose, docker --context x, docker compose -f x build,
+# docker compose up --build) with build, bake or push later on the same command; podman, nerdctl and
+# buildah with build, bake, push or bud; then buildx, kaniko, the build-push and bake actions and
+# imagetools create as words. A command may wrap with a trailing backslash; ; | & end it.
+BUILD_STEP = re.compile(
+    r"\bdocker(?:-compose)?\b(?:\\\r?\n|[^\n;|&])*?(?<![\w-])(?:build|bake|push|--build)(?![\w-])"
+    r"|\b(?:podman|nerdctl|buildah)\b(?:\\\r?\n|[^\n;|&])*?(?<![\w-])(?:build|bake|push|bud)(?![\w-])"
+    r"|\b(?:buildx|kaniko|build-push-action|bake-action)\b"
+    r"|\bimagetools\s+create\b",
+    re.IGNORECASE)
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 
 
@@ -144,7 +159,7 @@ def _uptime_permission_problems(where, granted):
 def _secret_allowed(name, triggers, secret):
     if secret.upper() == "GITHUB_TOKEN":
         return True
-    return (name == UPTIME_WORKFLOW and secret.upper() == UPTIME_SECRET
+    return (name == UPTIME_WORKFLOW and secret.upper() == UPTIME_HOOK_NAME
             and bool(triggers) and set(triggers) <= UPTIME_TRIGGERS)
 
 
@@ -166,6 +181,42 @@ def _grant_scopes(data):
     for job_name, job in _jobs(data):
         if "permissions" in job:
             yield f"job {job_name}", job["permissions"]
+
+
+def _is_build_step(step: dict) -> bool:
+    """True when a step's uses or run text builds or pushes an image."""
+    return any(isinstance(value, str) and BUILD_STEP.search(value)
+               for value in (step.get("uses"), step.get("run")))
+
+
+def _build_secret_problems(name: str, data: dict) -> list[str]:
+    """Refuse any secret other than GITHUB_TOKEN in a step that builds or pushes an image.
+
+    Env set at the top level and on the job is inherited by the step, so it is read too.
+    """
+    found = []
+    top_env = list(_strings(data.get("env")))
+    for job_name, job in _jobs(data):
+        steps = job.get("steps")
+        if not isinstance(steps, list):
+            continue
+        inherited = [*top_env, *_strings(job.get("env"))]
+        for number, step in enumerate(steps, start=1):
+            if not isinstance(step, dict) or not _is_build_step(step):
+                continue
+            sources = [*inherited, *_strings(step)]
+            names: dict[str, str] = {}
+            for source in sources:
+                for secret in NAMED_REF.findall(source):
+                    if secret.upper() != "GITHUB_TOKEN":
+                        names.setdefault(secret.upper(), secret)
+            where = f"{name}: job {job_name} step {number} builds or pushes an image"
+            for secret in names.values():
+                found.append(f"{where}, so it may name only secrets.GITHUB_TOKEN, not secrets.{secret}")
+            if any(INDEX_REF.search(source) for source in sources):
+                found.append(f"{where}, so it may name only secrets.GITHUB_TOKEN, and not secrets "
+                             "without a direct .NAME")
+    return found
 
 
 def _statements(text: str, pattern: re.Pattern) -> list[str]:
@@ -257,18 +308,19 @@ def _check_file(path: Path) -> list[str]:
     texts = [text, *_strings(data)]
     names: dict[str, str] = {}
     for source in texts:
-        for secret in SECRET.findall(source):
+        for secret in NAMED_REF.findall(source):
             names.setdefault(secret.upper(), secret)
     for secret in names.values():
         if not _secret_allowed(name, triggers, secret):
             found.append(f"{name}: references secrets.{secret}, which this workflow may not use")
-    if any(SECRET_INDEX.search(source) for source in texts):
+    if any(INDEX_REF.search(source) for source in texts):
         found.append(f"{name}: references secrets without a direct .NAME (indexed, spread or passed "
                      "whole), name each secret as secrets.NAME")
     for job_name, job in _jobs(data):
         if any(key == "secrets" for key, _ in _pairs(job)):
             found.append(f"{name}: job {job_name} passes secrets by key (secrets: inherit or a map), "
                          "name each secret as secrets.NAME")
+    found.extend(_build_secret_problems(name, data))
     if any(LOCAL_ONLY.search(source) for source in texts):
         found.append(f"{name}: contains --local-only or -LocalOnly, which are for local drills only")
     found.extend(_escape_problems(name, text))

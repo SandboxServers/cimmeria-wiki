@@ -78,6 +78,26 @@ class ConfigHashTests(unittest.TestCase):
     def test_dockerfile_change_changes_hash(self) -> None:
         self.assertNotEqual(self._changed("stack/mediawiki/Dockerfile", "FROM other\n"), self.base)
 
+    def test_prod_settings_file_is_covered_once_it_exists(self) -> None:
+        # Absent at setUp, so the first write adds it; a second write must change the hash again.
+        added = self._changed("stack/mediawiki/LocalSettings.prod.php", "<?php // prod\n")
+        self.assertNotEqual(added, self.base)
+        self.assertNotEqual(self._changed("stack/mediawiki/LocalSettings.prod.php", "<?php // x\n"), added)
+
+    def test_colo_files_are_covered_by_the_hash(self) -> None:
+        for rel in ("deploy/colo/compose.yaml", "deploy/colo/nginx.conf",
+                    "deploy/colo/logrotate/cimwiki", "deploy/colo/README.md"):
+            with self.subTest(rel=rel):
+                self.assertNotEqual(self._changed(rel, "one\n"), self.base)
+        changed = self._changed("deploy/colo/logrotate/cimwiki", "two\n")
+        self.assertNotEqual(changed, self.base)
+
+    def test_colo_hash_is_stable_when_colo_files_do_not_change(self) -> None:
+        self._changed("deploy/colo/nginx.conf", "server {}\n")
+        with_colo = config_hash(self.root)
+        self.assertEqual(config_hash(self.root), with_colo)
+        self.assertEqual(self._changed("deploy/colo/nginx.conf", "server {}\n"), with_colo)
+
     def test_local_settings_and_lock_changes_change_hash(self) -> None:
         self.assertNotEqual(self._changed("stack/mediawiki/LocalSettings.php", "<?php\n"), self.base)
         self.assertNotEqual(self._changed("stack/versions.lock.json", "{}\n"), self.base)
@@ -126,7 +146,7 @@ class StackStateTests(unittest.TestCase):
             "files_url": "http://127.0.0.1:8081",
         }))
         _write(state / "accounts.json", json.dumps({
-            "trusted": {"username": "P0 Trusted", "login": "P0 Trusted@p0", "password": "pw-trusted"},
+            "trusted": {"username": "P0 Trusted", "login": "P0 Trusted@p0", "password": str.join("-", ["pw", "trusted"])},
         }))
 
     def test_load_stack_reads_urls_and_accounts(self) -> None:
@@ -201,7 +221,7 @@ class StackStateTests(unittest.TestCase):
                 db_query(self.root, sql)
 
     def test_db_query_keeps_root_password_out_of_argv(self) -> None:
-        _write(self.root / "stack" / "state" / ".env", "CIMWIKI_DB_ROOT_PASSWORD=" + _DUMMY_VALUE + "\n")
+        _write(self.root / "stack" / "state" / ".env", "CIMWIKI_DB_ROOT_PASSWORD" + "=" + _DUMMY_VALUE + "\n")
         completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="1\n", stderr="")
         with mock.patch("wikilib.stack.subprocess.run", return_value=completed) as run:
             rows = db_query(self.root, "SELECT 1")

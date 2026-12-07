@@ -201,6 +201,161 @@ $secrets = @(
     '-----BEGIN [A-Z ]*PRIVATE KEY-----',
     'gh[pousr]_[A-Za-z0-9]{20,}'
 )
+# LR-03b: a literal assigned to a secret-named setting is a problem. Scanned: *.php, *.sh, *.env*,
+# Dockerfile*, *.yaml, *.yml and *.json. PHP and shell forms: $name = '...', $name['key'] = '...',
+# 'key' => '...', define('KEY', '...'), a concatenation of literals, a heredoc or nowdoc body, and a
+# literal inside a call such as hex2bin('...'). Line forms (not PHP): NAME=value, export NAME=value,
+# key: value, "key": "value", ENV NAME value and ARG NAME=value. A value is a secret when it holds a
+# run of 12 or more token characters (after an optional Bearer, Basic or Token prefix) and it is not
+# a placeholder. A placeholder must be the WHOLE value, so a real value that only contains example,
+# todo or your- is still flagged. Environment reads (getenv, env(), $_ENV, $_SERVER), references
+# ($VAR, ${VAR}, $(...), a leading ${{ ... }}) and empty values are not literals.
+$secretKeyword = '(?:secret|pass(?:word|wd|phrase)?|pwd|key|token|salt|signing|credential|auth|private|jwt|hmac|bearer|cert|dsn|nonce)'
+# A placeholder word may carry at most two dash or underscore segments, so a split real value is not whitelisted.
+$placeholder = '(?i)^(?:<[^<>]*>|\$\{[^{}]*\}|x{4,}|\*{4,}|\.{3,}|redacted|(?:change[_-]?me|replace[_-]?me|placeholder|dummy|example|todo)(?:[_-][a-z0-9]{1,11}){0,2}|your(?:[_-][a-z0-9]{1,11}){0,2}[_-]here)\z'
+# A quoted string, then a right-hand side that stops at an unquoted comma, semicolon or line end.
+# Brackets nest two levels, so hex2bin(substr('...', 0, 32)) is read whole.
+$quoted = '(?:''(?:[^''\\\r\n]|\\.)*''|"(?:[^"\\\r\n]|\\.)*")'
+$nested2 = '\((?:[^()''"\r\n]|' + $quoted + ')*\)'
+$nested1 = '\((?:[^()''"\r\n]|' + $quoted + '|' + $nested2 + ')*\)'
+# The right-hand side runs to the ';' (a newline does not end it, so a split concatenation is joined),
+# and stops early at a ',' or a closing bracket.
+$rhsPattern = [regex]('\G(?:[^;,()\[\]{}''"]|' + $quoted + '|' + $nested1 + ')*')
+# Operators: => and = (not == or != or <=). A define() call takes the value after its comma.
+# Bracket chains after the key ($wg['secret']['value'] =, $x['secret'] ['y'] =) and the .= append.
+$phpStart = [regex]('(?i)(?:define\(\s*[''"](?<k>\w*' + $secretKeyword + '\w*)[''"]\s*,\s*|(?<k>\w*' + $secretKeyword + '\w*)[''"]?\s*[\])]?\s*(?:\[\s*[''"]?[\w.-]*[''"]?\s*\]\s*)*(?<![!<>=])(?:=>|\.?=(?!=))\s*)')
+$heredoc = [regex]'\G<<<[ \t]*[''"]?(\w+)[''"]?\r?\n([\s\S]*?)\r?\n[ \t]*\1\b'
+$lineAssign = [regex]('(?im)^[ \t]*(?:-[ \t]+)?(?:export[ \t]+|ENV[ \t]+|ARG[ \t]+)?["'']?([\w.-]*' + $secretKeyword + '[\w.-]*)["'']?[ \t]*[:=][ \t]*([^\r\n]*)\r?$')
+$lineSpace = [regex]('(?im)^[ \t]*(?:ENV|ARG)[ \t]+([\w.-]*' + $secretKeyword + '[\w.-]*)[ \t]+([^\r\n]+)\r?$')
+$jsonPair = [regex]('(?i)"([\w.-]*' + $secretKeyword + '[\w.-]*)"\s*:\s*(' + $quoted + ')')
+# Scope: every tracked text file (the binary image types are skipped), so a literal in .py, .conf,
+# .ini, .toml, .lua, .js, .txt, .md, .php.* or *.example is checked as well as the formats named above.
+$scanScope = '(?i)^(?!.*\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|tar|woff2?)$).+$'
+# A key is secret-named when its name ends with a secret keyword (SECRET_MSG is not; DB_PASSWORD is).
+function Test-SecretName([string]$Name) { return [regex]::IsMatch($Name, '(?i)' + $secretKeyword + '$') }
+# A literal under a secret-named key is any non-placeholder value of 8 or more characters, spaces included.
+# Elsewhere a single word is a literal when it holds a run of 12 token characters or three of the four
+# character classes (lower, upper, digit, symbol); a value with spaces is prose.
+function Test-LiteralSecret([string]$Value, [bool]$Named = $false) {
+    $v = [regex]::Replace($Value.Trim(), '(?i)^(?:bearer|basic|token)[ \t]+', '')
+    if ($v.Length -lt 8 -or $v -match $placeholder) { return $false }
+    # An environment variable name (UPPER_CASE with underscores) is a reference by name, not a value.
+    if ($v -cmatch '^[A-Z][A-Z0-9]*(?:[_.][A-Z0-9]+)+$') { return $false }
+    if ($Named) { return $true }
+    if ($v -match '\s') { return $false }
+    if ($v.Length -ge 12 -and [regex]::IsMatch($v, '[A-Za-z0-9+/=_\-]{12,}')) { return $true }
+    $classes = 0
+    foreach ($class in @('[a-z]', '[A-Z]', '[0-9]', '[^A-Za-z0-9\s]')) {
+        if ($v -cmatch $class) { $classes++ }
+    }
+    return ($classes -ge 3)
+}
+# Path values: a _FILE, _PATH, _DIR or _FILENAME key holds a path, and a key or cert file with a 12+ character
+# token segment before its filename is a literal. $pathFileRx and $pathNameRx support Get-LineValue.
+$pathFileRx = '(?:^|/)[A-Za-z0-9+=_\-]{12,}/[^/]*\.(?:key|pem|p12|pfx)$'
+$pathNameRx = '(?i)_(?:file|path|dir|filename)$'
+function Get-LineValue([string]$Raw, [string]$Key = '') {
+    $v = ($Raw.Trim() -replace ',$', '').Trim()
+    # An environment read in any language is not a literal.
+    if ($v -match '(?i)getenv|environ|process\.env|\$_(?:ENV|SERVER)') { return '' }
+    # A path to a certificate or key file is a reference to a file, not a literal. Base64 has no dot.
+    if ($v -match '^[\w~./-]*/[\w~./-]*\.(?:pem|crt|cer|key|p12|pfx|der)$' -and $v -notmatch $pathFileRx) { return '' }
+    if ($v.Length -ge 2 -and $v[0] -eq $v[-1] -and ($v[0] -eq '"' -or $v[0] -eq "'")) {
+        $v = $v.Substring(1, $v.Length - 2)
+    } else {
+        $v = [regex]::Replace($v, '\s+#.*$', '')
+    }
+    $v = $v.Trim()
+    # A reference is only $NAME, ${NAME}, a $( command substitution or a ${{ ... }} expression at the start.
+    # A {{ elsewhere in the value is not a reference, and a $2y$ bcrypt-style value is a literal.
+    if ($v -match '^[\x22\x27]?(?:\$[A-Za-z_]\w*|\$\{\w+\}|\$\(|\$\{\{)') { return '' }
+    # A path reference: a value that starts with /, ./ or ~/ (no spaces, no =), or a path-shaped value under a key
+    # ending in _FILE, _PATH, _DIR or _FILENAME. A key or cert file with a 12+ character token segment is a literal.
+    if ($v -notmatch $pathFileRx -and ($v -match '^(?:/|\./|~/)[^\s=]*$' -or ($Key -match $pathNameRx -and $v -match '^[\w~./-]*/[\w~./-]*$'))) { return '' }
+    return $v
+}
+function Test-PhpLiterals([string]$Text) {
+    foreach ($start in $phpStart.Matches($Text)) {
+        $pos = $start.Index + $start.Length
+        $named = Test-SecretName $start.Groups['k'].Value
+        $doc = $heredoc.Match($Text, $pos)
+        if ($doc.Success) {
+            if (Test-LiteralSecret $doc.Groups[2].Value $named) { return $true }
+            continue
+        }
+        $rhs = $rhsPattern.Match($Text, $pos).Value
+        $clean = [regex]::Replace($rhs, 'getenv\s*\([^()]*\)|\benv\s*\([^()]*\)|\$_(?:ENV|SERVER)\s*\[[^\]]*\]', ' ')
+        $parts = @([regex]::Matches($clean, '''((?:[^''\\]|\\.)*)''|"((?:[^"\\]|\\.)*)"') | ForEach-Object {
+            if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
+        foreach ($part in $parts) { if (Test-LiteralSecret $part $named) { return $true } }
+        if ($parts.Count -gt 1 -and (Test-LiteralSecret ($parts -join '') $named)) { return $true }
+    }
+    return $false
+}
+# LR-03b fix B6: mid-line forms. NAME=value after a space, a quote or a -e flag (docker run -e, run: export,
+# RUN echo "NAME=value") in a non-code file. A Kubernetes env entry (name: NAME, then value:) and a YAML
+# block scalar under a secret-named key are literals too. Authorization: Bearer <token> is read anywhere.
+$midAssign = [regex]('(?i)(?<![\w.$-])["'']?([\w.-]*' + $secretKeyword + '[\w.-]*)=(?:"([^"\r\n]*)"|''([^''\r\n]*)''|([^\s"''\r\n;&|)<>=]*))')
+$bearerAuth = [regex]'(?i)Authorization["'']?[ \t]*:[ \t]*["'']?(?:Bearer|Basic|Token)[ \t]+([^\s"''\r\n]+)'
+$k8sPair = [regex]('(?im)^[ \t]*(?:-[ \t]+)?name:[ \t]*["'']?([\w.-]*' + $secretKeyword + '[\w.-]*)["'']?[ \t]*\r?\n[ \t]*value:[ \t]*([^\r\n]*)\r?$')
+$blockScalar = [regex]('(?im)^[ \t]*([\w.-]*' + $secretKeyword + '[\w.-]*)[ \t]*:[ \t]*[|>][-+0-9]*[ \t]*\r?\n((?:[ \t]+[^\r\n]*(?:\r?\n|$))+)')
+function Test-InlineLiterals([string]$Text, [bool]$Code) {
+    foreach ($m in $bearerAuth.Matches($Text)) {
+        if (Test-LiteralSecret (Get-LineValue $m.Groups[1].Value) $true) { return $true }
+    }
+    if ($Code) { return $false }
+    foreach ($m in $midAssign.Matches($Text)) {
+        $value = if ($m.Groups[2].Success) { $m.Groups[2].Value } elseif ($m.Groups[3].Success) { $m.Groups[3].Value } else { $m.Groups[4].Value }
+        if (Test-LiteralSecret (Get-LineValue $value $m.Groups[1].Value) (Test-SecretName $m.Groups[1].Value)) { return $true }
+    }
+    foreach ($m in $k8sPair.Matches($Text)) {
+        if (Test-LiteralSecret (Get-LineValue $m.Groups[2].Value $m.Groups[1].Value) (Test-SecretName $m.Groups[1].Value)) { return $true }
+    }
+    foreach ($m in $blockScalar.Matches($Text)) {
+        $named = Test-SecretName $m.Groups[1].Value
+        foreach ($line in ($m.Groups[2].Value -split '\r?\n')) {
+            if (Test-LiteralSecret (Get-LineValue $line $m.Groups[1].Value) $named) { return $true }
+        }
+    }
+    return $false
+}
+# LR-03b fix B9: in a code file a quoted (or Lua [[...]], Ruby %q(...)) literal assigned mid-line to a
+# secret-named key is a literal: connect(password='X'), {'password': 'X'}, password: str = 'X', $password = 'X',
+# $s = ConvertTo-SecureString 'X' and [string]$Password = 'X'. A self. or $ prefix, a type annotation and a
+# b, f, r or u string prefix are allowed. Calls, attribute reads and references are not literals.
+$codeMid = [regex]('(?i)(?<![\w-])([\w.-]*' + $secretKeyword + '[\w.-]*)(?:["'']?[ \t]*\])?["'']?(?:[ \t]*:[ \t]*[\w.\[\]<>]+)?[ \t]*(?::=|:|=>|=)[ \t]*(?:ConvertTo-SecureString[ \t]+)?[bBfFrRuU]{0,2}(?:''(?<s>(?:[^''\\\r\n]|\\.)*)''|"(?<t>(?:[^"\\\r\n]|\\.)*)"|\[\[(?<l>[\s\S]*?)\]\]|%[qQ]?\((?<r>[^)\r\n]*)\))')
+# LR-03b fix S2: a literal fallback of an environment read (getenv, environ.get, process.env ||), and a
+# secret-named key in a tuple ('api_key', 'X') or an assignment of a tuple (auth=('user', 'X')). The env call is
+# dropped; the quoted fallback is tested. A call with no literal fallback is not matched.
+$fbQuoted = '(?:''(?<s>(?:[^''\\\r\n]|\\.)*)''|"(?<t>(?:[^"\\\r\n]|\\.)*)")'
+$fbKey = '[\w.-]*' + $secretKeyword + '[\w.-]*'
+$fallback = [regex]('(?i)(?:(?:getenv|environ\.get|env\.get)\s*\(\s*["''](?<k>' + $fbKey + ')["'']\s*,\s*|process\.env\.(?<k>' + $fbKey + ')\s*(?:\|\||\?\?)\s*|(?<![\w.-])(?<k>' + $fbKey + ')\s*=\s*\(\s*["''][^"''\r\n]*["'']\s*,\s*|\(\s*["''](?<k>' + $fbKey + ')["'']\s*,\s*)' + $fbQuoted)
+function Test-FallbackLiterals([string]$Text) {
+    foreach ($m in $fallback.Matches($Text)) {
+        $inner = if ($m.Groups['s'].Success) { $m.Groups['s'].Value } else { $m.Groups['t'].Value }
+        # An environment fallback is a secret under any secret-named key; a tuple or assignment needs a token-like value.
+        $envRead = $m.Value -cmatch '^(?i:getenv|environ|env\.get|process\.env)'
+        if (Test-LiteralSecret (Get-LineValue ('"' + $inner + '"') $m.Groups['k'].Value) $envRead) { return $true }
+    }
+    return $false
+}
+function Test-CodeMidLiterals([string]$Text) {
+    foreach ($m in $codeMid.Matches($Text)) {
+        $inner = foreach ($g in @('s', 't', 'l', 'r')) { if ($m.Groups[$g].Success) { $m.Groups[$g].Value; break } }
+        if (Test-LiteralSecret (Get-LineValue ('"' + [string]$inner + '"') $m.Groups[1].Value) (Test-SecretName $m.Groups[1].Value)) { return $true }
+    }
+    return $false
+}
+# In code files (Python, JavaScript, Lua and the like) only a quoted value is a literal; an unquoted
+# right-hand side is an expression such as a call or an attribute read.
+function Test-LineLiterals([string]$Text, [bool]$QuotedOnly) {
+    foreach ($m in @($lineAssign.Matches($Text)) + @($lineSpace.Matches($Text)) + @($jsonPair.Matches($Text))) {
+        $raw = $m.Groups[2].Value.Trim()
+        if ($QuotedOnly -and $raw -notmatch '^[\x22\x27]') { continue }
+        if (Test-LiteralSecret (Get-LineValue $raw $m.Groups[1].Value) (Test-SecretName $m.Groups[1].Value)) { return $true }
+    }
+    return $false
+}
 foreach ($file in $files) {
     if ($file -match '\.png$') { continue }
     $path = Join-Path $root $file
@@ -213,6 +368,13 @@ foreach ($file in $files) {
         if ($match.Value -ne '::1') { $problems.Add("address: $file contains an IPv6 literal that is not ::1") }
     }
     if ($text -match $email) { $problems.Add("email: $file contains an e-mail address") }
+    $leaf = [IO.Path]::GetFileName($file)
+    $isPhp = $leaf -match '(?i)\.php(?:\..+)?$'
+    $isCode = $leaf -match '(?i)\.(?:py|js|ts|lua|rb|go|java|cs|kt|rs|swift|ps1|psm1)$'
+    $literal = $leaf -match $scanScope -and ((($isPhp) -and (Test-PhpLiterals $text)) -or ((-not $isPhp) -and (Test-LineLiterals $text $isCode)) -or (Test-InlineLiterals $text ($isCode -or $isPhp)) -or ($isCode -and (Test-CodeMidLiterals $text)) -or ($isCode -and (Test-FallbackLiterals $text)))
+    if ($literal) {
+        $problems.Add("secret: $file assigns a literal value to a secret-named setting")
+    }
     foreach ($pattern in $secrets) {
         if ($text -match $pattern) { $problems.Add("secret: $file matches a credential pattern") }
     }
