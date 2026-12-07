@@ -19,7 +19,9 @@ COLO_DIR = ROOT / "deploy" / "colo"
 COLO = COLO_DIR / "compose.yaml"
 ENV_EXAMPLE = COLO_DIR / "env.example"
 COLO_README = COLO_DIR / "README.md"
+COLO_NGINX = COLO_DIR / "nginx.conf"
 LOCAL = ROOT / "stack" / "release" / "watchtower.yaml"
+STACK_NGINX = ROOT / "stack" / "files" / "nginx.conf"
 
 ENABLE = "com.centurylinklabs.watchtower.enable"
 SCOPE = "com.centurylinklabs.watchtower.scope"
@@ -28,6 +30,9 @@ WEB_IMAGE = "ghcr.io/sandboxservers/cimmeria-wiki:live"
 SECRET_KEY_RE = re.compile(r"PASSWORD|SECRET|TOKEN|KEY|URL|USER|SERVER|HEALTH")
 REF_RE = re.compile(r"^\$\{[A-Z][A-Z0-9_]*(:\?[^}]*)?\}$")
 PINNED_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
+WEB_PORT_RE = re.compile(r"^127\.0\.0\.1:\$\{CIMWIKI_HTTP_PORT[^}]*\}:80$")
+FILES_PORT_RE = re.compile(r"^127\.0\.0\.1:\$\{CIMWIKI_FILES_PORT[^}]*\}:80$")
+LOOPBACK_PORT_TEXTS = ('"127.0.0.1:${CIMWIKI_HTTP_PORT', '"127.0.0.1:${CIMWIKI_FILES_PORT')
 IP_TOKEN_RE = re.compile(r"[0-9A-Fa-f:.]+")
 HOST_KEYS = {"hostname", "domainname", "extra_hosts", "dns", "env_file"}
 
@@ -94,17 +99,27 @@ class ColoTemplateTest(unittest.TestCase):
     def _both(self):
         return (("local", self.local["services"]), ("colo", self.colo["services"]))
 
-    def test_t1_only_web_carries_enable_label(self) -> None:
-        for name, services in self._both():
-            with self.subTest(file=name):
-                enabled = sorted(s for s, svc in services.items() if _labels(svc).get(ENABLE) == "true")
-                self.assertEqual(enabled, ["web"])
+    def test_t1_no_colo_service_enables_the_global_watchtower(self) -> None:
+        # The host runs a global Watchtower with WATCHTOWER_LABEL_ENABLE=true: enable=true here would hand it a container.
+        enabled = sorted(s for s, svc in self.colo["services"].items() if _labels(svc).get(ENABLE) == "true")
+        self.assertEqual(enabled, [])
+        self.assertEqual(_labels(self.colo["services"]["web"]).get(SCOPE), "cimwiki")
+        for svc_name in ("db", "files", "watchtower"):
+            with self.subTest(service=svc_name):
+                self.assertEqual(_labels(self.colo["services"][svc_name]).get(ENABLE), "false")
+        # The local override keeps its own enable label on web only.
+        local_enabled = sorted(s for s, svc in self.local["services"].items() if _labels(svc).get(ENABLE) == "true")
+        self.assertEqual(local_enabled, ["web"])
 
-    def test_t2_every_service_carries_scope_label(self) -> None:
-        for name, services in self._both():
-            for svc_name, svc in services.items():
-                with self.subTest(file=name, service=svc_name):
-                    self.assertEqual(_labels(svc).get(SCOPE), "cimwiki")
+    def test_t2_scope_label_rule_per_file(self) -> None:
+        # Local override: every service is scoped, as before. Colo: only web is in our scope.
+        for svc_name, svc in self.local["services"].items():
+            with self.subTest(file="local", service=svc_name):
+                self.assertEqual(_labels(svc).get(SCOPE), "cimwiki")
+        for svc_name, svc in self.colo["services"].items():
+            with self.subTest(file="colo", service=svc_name):
+                expected = "cimwiki" if svc_name == "web" else None
+                self.assertEqual(_labels(svc).get(SCOPE), expected)
 
     def test_t3_images_are_pinned_except_web_and_local_bystander(self) -> None:
         for svc_name, svc in self.colo["services"].items():
@@ -121,20 +136,28 @@ class ColoTemplateTest(unittest.TestCase):
                 self.assertRegex(str(svc["image"]), PINNED_RE)
         self.assertIsNone(self.local["services"]["web"]["build"])
 
-    def test_t4_watchtower_flags_and_digest(self) -> None:
-        for name, doc in (("local", self.local), ("colo", self.colo)):
-            with self.subTest(file=name):
-                wt = doc["services"]["watchtower"]
-                cmd = [str(c) for c in wt["command"]]
-                self.assertEqual(_flag_value(cmd, "--scope"), "cimwiki")
-                self.assertIn("--label-enable", cmd)
-                self.assertEqual(_flag_value(cmd, "--interval"), "300")
-                self.assertIn("--enable-lifecycle-hooks", cmd)
-                self.assertIn("--include-restarting", cmd)
-                self.assertFalse(any(c.startswith("--cleanup") for c in cmd))
-                env = wt.get("environment") or {}
-                self.assertNotEqual(str(env.get("WATCHTOWER_CLEANUP", "false")).lower(), "true")
-                self.assertTrue(wt["image"].endswith("@" + WATCHTOWER_DIGEST))
+    def test_t4_local_watchtower_keeps_label_enable(self) -> None:
+        cmd = [str(c) for c in self.local["services"]["watchtower"]["command"]]
+        self.assertEqual(_flag_value(cmd, "--scope"), "cimwiki")
+        self.assertIn("--label-enable", cmd)
+        self._assert_common_watchtower_flags(self.local["services"]["watchtower"])
+
+    def test_t4_colo_watchtower_has_scope_and_no_label_enable(self) -> None:
+        wt = self.colo["services"]["watchtower"]
+        cmd = [str(c) for c in wt["command"]]
+        self.assertEqual(_flag_value(cmd, "--scope"), "cimwiki")
+        self.assertNotIn("--label-enable", cmd)
+        self._assert_common_watchtower_flags(wt)
+
+    def _assert_common_watchtower_flags(self, wt: dict) -> None:
+        cmd = [str(c) for c in wt["command"]]
+        self.assertEqual(_flag_value(cmd, "--interval"), "300")
+        self.assertIn("--enable-lifecycle-hooks", cmd)
+        self.assertIn("--include-restarting", cmd)
+        self.assertFalse(any(c.startswith("--cleanup") for c in cmd))
+        env = wt.get("environment") or {}
+        self.assertNotEqual(str(env.get("WATCHTOWER_CLEANUP", "false")).lower(), "true")
+        self.assertTrue(wt["image"].endswith("@" + WATCHTOWER_DIGEST))
 
     def test_t5_docker_socket_mounts_are_read_only(self) -> None:
         for name, services in self._both():
@@ -145,8 +168,14 @@ class ColoTemplateTest(unittest.TestCase):
                 for mount in mounts:
                     self.assertTrue(mount.endswith(":ro"), mount)
 
-    def test_t6_colo_text_has_no_ip_literal_including_loopback(self) -> None:
-        self.assertEqual(_ip_literals(self.colo_text), [])
+    def test_t6_colo_text_has_no_ip_literal_except_the_two_loopback_ports(self) -> None:
+        # The only address allowed in the colo file is the loopback bind on web's and files' port lines (checked by t8).
+        self.assertEqual(self.colo_text.count("127.0.0.1"), 2)
+        text_without_ports = self.colo_text
+        for text in LOOPBACK_PORT_TEXTS:
+            self.assertEqual(self.colo_text.count(text), 1, text)
+            text_without_ports = text_without_ports.replace(text, "")
+        self.assertEqual(_ip_literals(text_without_ports), [])
         self.assertEqual(_ip_literals(self.env_text), [])
 
     def test_t6_local_file_has_no_non_loopback_literal(self) -> None:
@@ -173,12 +202,23 @@ class ColoTemplateTest(unittest.TestCase):
         self.assertEqual(sorted(names), sorted(set(names)))
         refs = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)", self.colo_text))
         self.assertEqual(set(names), refs)
+        self.assertIn("CIMWIKI_HTTP_PORT", names)
+        self.assertIn("CIMWIKI_FILES_PORT", names)
+        self.assertNotIn("CIMWIKI_EDGE_NETWORK", names)
 
-    def test_t8_no_host_keys_no_published_ports_no_literal_urls(self) -> None:
+    def test_t8_web_and_files_each_publish_one_loopback_port(self) -> None:
         self.assertEqual(_walk_keys(self.colo) & HOST_KEYS, set())
+        published = {}
         for svc_name, svc in self.colo["services"].items():
-            with self.subTest(service=svc_name):
-                self.assertNotIn("ports", svc)
+            ports = [str(p) for p in svc.get("ports") or []]
+            if ports:
+                published[svc_name] = ports
+        self.assertEqual(sorted(published), ["files", "web"])
+        self.assertEqual(sum(len(p) for p in published.values()), 2)
+        self.assertEqual(len(published["web"]), 1)
+        self.assertRegex(published["web"][0], WEB_PORT_RE)
+        self.assertEqual(len(published["files"]), 1)
+        self.assertRegex(published["files"][0], FILES_PORT_RE)
         for text in (self.colo_text, self.env_text):
             self.assertIsNone(re.search(r"https?://", text, re.IGNORECASE))
 
@@ -204,12 +244,26 @@ class ColoTemplateTest(unittest.TestCase):
         self.assertEqual(_ip_literals(self.readme_text), [])
         self.assertIsNone(re.search(r"[A-Za-z_][A-Za-z0-9_]*=\S", self.readme_text))
 
-    def test_t12_web_joins_external_edge_network_named_by_env(self) -> None:
-        # Caddy reaches web over the external edge network; the name comes from an env reference.
-        edge = self.colo["networks"]["edge"]
-        self.assertIs(edge.get("external"), True)
-        self.assertRegex(str(edge.get("name")), REF_RE)
-        self.assertIn("edge", self.colo["services"]["web"]["networks"])
+    def test_t12_web_and_files_join_public_and_db_joins_wiki_only(self) -> None:
+        # The host proxy is on the host network and cannot join a docker network, so no network is external.
+        # files joins public only: it publishes its port there and must not reach db, so it is not on wiki.
+        networks = self.colo["networks"]
+        self.assertEqual(sorted(networks), ["public", "wiki"])
+        for name, net in networks.items():
+            with self.subTest(network=name):
+                self.assertFalse((net or {}).get("external"))
+        self.assertIs(networks["wiki"].get("internal"), True)
+        self.assertIsNone(networks["public"].get("internal"))
+        self.assertEqual(sorted(self.colo["services"]["web"]["networks"]), ["public", "wiki"])
+        self.assertEqual(sorted(self.colo["services"]["files"]["networks"]), ["public"])
+        self.assertEqual(sorted(self.colo["services"]["db"]["networks"]), ["wiki"])
+        self.assertNotIn("edge", self.colo_text)
+
+    def test_t13_colo_nginx_conf_is_a_copy_of_the_stack_file(self) -> None:
+        self.assertEqual(COLO_NGINX.read_bytes(), STACK_NGINX.read_bytes())
+        files_mounts = [str(v) for v in self.colo["services"]["files"]["volumes"]]
+        self.assertIn("./nginx.conf:/etc/nginx/conf.d/default.conf:ro", files_mounts)
+        self.assertEqual(_ip_literals(COLO_NGINX.read_text(encoding="utf-8")), [])
 
 
 if __name__ == "__main__":
