@@ -245,6 +245,26 @@ class DeployDrillsBStaticTest(unittest.TestCase):
         self.assertNotIn("evidence/gates", self.text)
         self.assertTrue(set(IPV4_RE.findall(self.text)) <= {"127.0.0.1"})
 
+    def test_d3_records_the_deploy_mode_observation_before_the_fragile_steps(self) -> None:
+        """The revert-check reads WHICH observation fails. The 'deploy-mode stays set' observation must be recorded
+        from the flag read after the lock wait, independently of the FAILED-line count, and before any later step."""
+        body = self.text.split("def test_d3_failed_post_update(", 1)[1].split("\n    def ", 1)[0]
+        lock = body.index("sup.wait_for_post_update_lock(self.project)")
+        read = body.index('flag = sup.read_flag("deploy-mode")')
+        key = body.index("deploy-mode stays set and carries this run's id")
+        self.assertLess(lock, read)
+        self.assertLess(read, key)
+        key_line = body[body.rfind("\n", 0, key) + 1:body.index("\n", key)]
+        self.assertNotIn("failed_lines", key_line)
+        between = body[read:key]
+        for step in ("failed_lines", "_user_edit_outcome", "web_health", "latest(", "checkpoints()"):
+            self.assertNotIn(step, between, step)
+        for label in ("deploy.log has at least one post-update FAILED line",
+                      "deploy.log has one post-update FAILED line (Issue expectation)",
+                      "sync-bot wrote no page", "the pre-update dump is kept",
+                      "a user edit is refused while held", "reads are served"):
+            self.assertGreater(body.index(label), key, label)
+
 
 class DeployDrillsCStaticTest(unittest.TestCase):
     """WB-19b2 piece C (D5 and D7): static checks that need no Docker and no stack."""

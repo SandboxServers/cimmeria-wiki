@@ -141,6 +141,7 @@ class DeployDrillsBTest(ContractTest):
             log_before = sup.deploy_log()
             tampered_id = sup.push_tampered_live("v2")
             sup.one_pass(self.project)
+            sup.wait_for_post_update_lock(self.project)
             flag = sup.read_flag("deploy-mode")
             lines = sup.new_log_lines(log_before)
             self._check("web runs the tampered image (the scenario is real)", tampered_id,
