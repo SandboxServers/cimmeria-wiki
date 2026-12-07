@@ -283,6 +283,33 @@ function Test-PhpLiterals([string]$Text) {
     }
     return $false
 }
+# LR-03b fix B6: mid-line forms. NAME=value after a space, a quote or a -e flag (docker run -e, run: export,
+# RUN echo "NAME=value") in a non-code file. A Kubernetes env entry (name: NAME, then value:) and a YAML
+# block scalar under a secret-named key are literals too. Authorization: Bearer <token> is read anywhere.
+$midAssign = [regex]('(?i)(?<![\w.$-])["'']?([\w.-]*' + $secretKeyword + '[\w.-]*)=(?:"([^"\r\n]*)"|''([^''\r\n]*)''|([^\s"''\r\n;&|)<>=]*))')
+$bearerAuth = [regex]'(?i)Authorization["'']?[ \t]*:[ \t]*["'']?Bearer[ \t]+([^\s"''\r\n]+)'
+$k8sPair = [regex]('(?im)^[ \t]*(?:-[ \t]+)?name:[ \t]*["'']?([\w.-]*' + $secretKeyword + '[\w.-]*)["'']?[ \t]*\r?\n[ \t]*value:[ \t]*([^\r\n]*)\r?$')
+$blockScalar = [regex]('(?im)^[ \t]*([\w.-]*' + $secretKeyword + '[\w.-]*)[ \t]*:[ \t]*[|>][-+0-9]*[ \t]*\r?\n((?:[ \t]+[^\r\n]*(?:\r?\n|$))+)')
+function Test-InlineLiterals([string]$Text, [bool]$Code) {
+    foreach ($m in $bearerAuth.Matches($Text)) {
+        if (Test-LiteralSecret (Get-LineValue $m.Groups[1].Value) $true) { return $true }
+    }
+    if ($Code) { return $false }
+    foreach ($m in $midAssign.Matches($Text)) {
+        $value = if ($m.Groups[2].Success) { $m.Groups[2].Value } elseif ($m.Groups[3].Success) { $m.Groups[3].Value } else { $m.Groups[4].Value }
+        if (Test-LiteralSecret (Get-LineValue $value) (Test-SecretName $m.Groups[1].Value)) { return $true }
+    }
+    foreach ($m in $k8sPair.Matches($Text)) {
+        if (Test-LiteralSecret (Get-LineValue $m.Groups[2].Value) (Test-SecretName $m.Groups[1].Value)) { return $true }
+    }
+    foreach ($m in $blockScalar.Matches($Text)) {
+        $named = Test-SecretName $m.Groups[1].Value
+        foreach ($line in ($m.Groups[2].Value -split '\r?\n')) {
+            if (Test-LiteralSecret (Get-LineValue $line) $named) { return $true }
+        }
+    }
+    return $false
+}
 # In code files (Python, JavaScript, Lua and the like) only a quoted value is a literal; an unquoted
 # right-hand side is an expression such as a call or an attribute read.
 function Test-LineLiterals([string]$Text, [bool]$QuotedOnly) {
@@ -308,7 +335,7 @@ foreach ($file in $files) {
     $leaf = [IO.Path]::GetFileName($file)
     $isPhp = $leaf -match '(?i)\.php(?:\..+)?$'
     $isCode = $leaf -match '(?i)\.(?:py|js|ts|lua|rb|go|java|cs|kt|rs|swift|ps1|psm1)$'
-    $literal = $leaf -match $secretScope -and ((($isPhp) -and (Test-PhpLiterals $text)) -or ((-not $isPhp) -and (Test-LineLiterals $text $isCode)))
+    $literal = $leaf -match $secretScope -and ((($isPhp) -and (Test-PhpLiterals $text)) -or ((-not $isPhp) -and (Test-LineLiterals $text $isCode)) -or (Test-InlineLiterals $text ($isCode -or $isPhp)))
     if ($literal) {
         $problems.Add("secret: $file assigns a literal value to a secret-named setting")
     }

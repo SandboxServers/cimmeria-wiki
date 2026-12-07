@@ -207,6 +207,26 @@ Invoke-TextCase 'bcrypt-style $2y$ secret value is flagged' 'deploy/values.yaml'
 Invoke-TextCase 'secret with {{ inside the value is flagged' 'deploy/app.env' ('CIMWIKI_SECRET_KEY=' + $midBraces + "`n") 1
 Invoke-TextCase 'secret read with a $( command substitution is not flagged' 'deploy/app.env' 'CIMWIKI_SECRET_KEY=$(cat /run/secrets/key)' 0
 Invoke-TextCase 'YAML secret with a leading ${{ expression is not flagged' 'deploy/values.yaml' 'secretKey: ${{ secrets.CIMWIKI_SECRET_KEY }}' 0
+# LR-03b fix B6: mid-line forms (docker run -e, run: export, RUN echo "..."), Authorization: Bearer
+# anywhere, a Kubernetes env entry and a YAML block scalar. A log fragment (pass=status=running) is not a value.
+Invoke-TextCase 'docker run -e literal secret in a shell script is flagged' 'deploy/run.sh' ('docker run -e CIMWIKI_SECRET_KEY=' + $secretHex + ' wiki:latest' + "`n") 1
+Invoke-TextCase 'workflow run export of a literal upgrade key is flagged' 'deploy/ci.yml' ('    run: export CIMWIKI_UPGRADE_KEY=' + $secretHex + "`n") 1
+Invoke-TextCase 'Dockerfile RUN echo of a literal secret line is flagged' 'Dockerfile' ('RUN echo "CIMWIKI_SECRET_KEY=' + $secretHex + '" > /etc/cimwiki.env' + "`n") 1
+Invoke-TextCase 'NAME=literal after a space in prose is flagged' 'docs/ops.txt' ('set CIMWIKI_UPGRADE_KEY=' + $secretHex + ' before the run' + "`n") 1
+Invoke-TextCase 'Authorization Bearer literal in markdown is flagged' 'docs/auth.md' ('Send Authorization: Bearer ' + $secretHex + ' with the request.' + "`r`n") 1
+Invoke-TextCase 'Authorization Bearer literal in a python header is flagged' 'stack/app/client.py' ("HEADER = 'Authorization: Bearer " + $secretHex + "'`n") 1
+Invoke-TextCase 'Kubernetes env entry with a literal secret value is flagged' 'deploy/k8s.yaml' ("        - name: CIMWIKI_SECRET_KEY`n          value: " + $secretHex + "`n") 1
+Invoke-TextCase 'YAML literal block scalar under a secret key is flagged' 'deploy/values.yaml' ("secretKey: |`n  " + $secretHex + "`n") 1
+Invoke-TextCase 'YAML folded block scalar under a token key is flagged' 'deploy/values.yaml' ("apiToken: >-`n  " + $passphrase + "`n") 1
+Invoke-TextCase 'docker run -e with a $NAME reference is not flagged' 'deploy/run.sh' 'docker run -e CIMWIKI_SECRET_KEY=$CIMWIKI_SECRET_KEY wiki:latest' 0
+Invoke-TextCase 'workflow export from a secrets expression is not flagged' 'deploy/ci.yml' 'run: export CIMWIKI_UPGRADE_KEY=${{ secrets.CIMWIKI_UPGRADE_KEY }}' 0
+Invoke-TextCase 'Dockerfile RUN echo of a reference is not flagged' 'Dockerfile' 'RUN echo "CIMWIKI_SECRET_KEY=$CIMWIKI_SECRET_KEY" > /etc/cimwiki.env' 0
+Invoke-TextCase 'Authorization Bearer placeholder is not flagged' 'docs/auth.md' 'Send Authorization: Bearer <your-token-here> with the request.' 0
+Invoke-TextCase 'Authorization Bearer env reference in python is not flagged' 'stack/app/client.py' 'HEADER = ''Authorization: Bearer ${CIMWIKI_TOKEN}''' 0
+Invoke-TextCase 'Kubernetes env entry read from a reference is not flagged' 'deploy/k8s.yaml' ('        - name: CIMWIKI_SECRET_KEY' + "`n" + '          value: $CIMWIKI_SECRET_KEY' + "`n") 0
+Invoke-TextCase 'Kubernetes env entry with an empty value is not flagged' 'deploy/k8s.yaml' ('        - name: CIMWIKI_SECRET_KEY' + "`n" + '          value:' + "`n") 0
+Invoke-TextCase 'YAML block scalar with a placeholder is not flagged' 'deploy/values.yaml' ("secretKey: |`n  <your-secret-here>`n") 0
+Invoke-TextCase 'log fragment pass=status=running is not flagged' 'docs/run-log.txt' 'drill finished after pass=status=running exit=0' 0
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }
