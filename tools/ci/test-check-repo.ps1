@@ -84,6 +84,41 @@ Invoke-Case 'banned word in a new file' {
     Write-Text $dir 'docs/word.md' "# Title`r`n`r`nThe retail release.`r`n"
 } 1
 
+# LR-03b: a literal assigned to a secret-named PHP setting is a problem. getenv() and $_ENV reads,
+# and obvious placeholders, are not. The values are built here so that this file holds none.
+$secretHex = ('9f3ab7c2d41e8f06' * 4)
+Invoke-Case 'PHP secret setting assigned a hex literal' {
+    param($dir)
+    Write-Text $dir 'stack/mediawiki/Extra.php' ('$wgSecretKey = ''' + $secretHex + ''';' + "`n")
+} 1
+Invoke-Case 'PHP upgrade key assigned a literal' {
+    param($dir)
+    Write-Text $dir 'stack/mediawiki/Extra.php' ('$wgUpgradeKey = ''' + $secretHex + ''';' + "`n")
+} 1
+Invoke-Case 'PHP clientSecret array entry assigned a literal' {
+    param($dir)
+    Write-Text $dir 'stack/mediawiki/Extra.php' ("'clientSecret' => '" + $secretHex + "',`n")
+} 1
+Invoke-Case 'PHP secret setting read with getenv is not flagged' {
+    param($dir)
+    Write-Text $dir 'stack/mediawiki/Extra.php' ('$wgSecretKey = getenv(''CIM_WG_SECRET_KEY'');' + "`n")
+} 0
+Invoke-Case 'PHP secret setting read from $_ENV is not flagged' {
+    param($dir)
+    Write-Text $dir 'stack/mediawiki/Extra.php' ('$wgSecretKey = $_ENV[''CIM_WG_SECRET_KEY''] ?? '''';' + "`n")
+} 0
+Invoke-Case 'PHP clientSecret read with getenv is not flagged' {
+    param($dir)
+    Write-Text $dir 'stack/mediawiki/Extra.php' ("'clientSecret' => getenv('CIM_CLIENT_SECRET'),`n")
+} 0
+Invoke-Case 'PHP secret setting left as a changeme placeholder is not flagged' {
+    param($dir)
+    Write-Text $dir 'stack/mediawiki/Extra.php' ('$wgSecretKey = ''changeme-changeme-1'';' + "`n")
+} 0
+Invoke-Case 'PHP secret setting left as an angle-bracket placeholder is not flagged' {
+    param($dir)
+    Write-Text $dir 'stack/mediawiki/Extra.php' ('$wgSecretKey = ''<your-secret-here>'';' + "`n")
+} 0
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }

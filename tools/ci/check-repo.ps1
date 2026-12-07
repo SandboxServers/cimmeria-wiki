@@ -201,6 +201,11 @@ $secrets = @(
     '-----BEGIN [A-Z ]*PRIVATE KEY-----',
     'gh[pousr]_[A-Za-z0-9]{20,}'
 )
+# LR-03b: a secret-named setting assigned a quoted literal, as in $wgSecretKey = '<hex>',
+# $wgUpgradeKey = '...' or 'clientSecret' => '...'. The value must start right after the quote,
+# so getenv( ... ) and ?: '' do not match. Obvious placeholders are not flagged.
+$secretAssignment = '(?i)(secret|password|passwd|api[_-]?key|upgrade[_-]?key|token)\w*[''"]?\s*(=>|[:=])\s*[''"](?<value>[^''"\s]{12,})'
+$placeholder = '(?i)(x{4,}|\*{4,}|\.{3,}|<[^>]*>|\$\{[^}]*\}|change_?me|placeholder|example|dummy|redact|replace_?me|your[_-]|todo)'
 foreach ($file in $files) {
     if ($file -match '\.png$') { continue }
     $path = Join-Path $root $file
@@ -213,6 +218,9 @@ foreach ($file in $files) {
         if ($match.Value -ne '::1') { $problems.Add("address: $file contains an IPv6 literal that is not ::1") }
     }
     if ($text -match $email) { $problems.Add("email: $file contains an e-mail address") }
+    if ($file -match '\.php$' -and @([regex]::Matches($text, $secretAssignment) | Where-Object { $_.Groups['value'].Value -notmatch $placeholder }).Count -gt 0) {
+        $problems.Add("secret: $file assigns a literal value to a secret-named setting")
+    }
     foreach ($pattern in $secrets) {
         if ($text -match $pattern) { $problems.Add("secret: $file matches a credential pattern") }
     }
