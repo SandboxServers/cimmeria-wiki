@@ -8,6 +8,13 @@ COPY vendor/Moderation /var/www/html/extensions/Moderation
 COPY vendor/Bucket /var/www/html/extensions/Bucket
 COPY extensions/CimWikiGuard /var/www/html/extensions/CimWikiGuard
 
+# Build guard: the build fails if the pinned image no longer ships a bundled anti-abuse extension.
+RUN test -d /var/www/html/extensions/AbuseFilter \
+ && test -d /var/www/html/extensions/ConfirmEdit \
+ && test -d /var/www/html/extensions/Nuke \
+ && test -d /var/www/html/extensions/SpamBlacklist \
+ && test -d /var/www/html/extensions/TitleBlacklist
+
 # Production settings (LR-03). The colo host stub requires this file; secrets come from the environment only.
 # The P0 test stack still mounts its own LocalSettings.php and does not use this file.
 COPY LocalSettings.prod.php /var/www/html/LocalSettings.prod.php

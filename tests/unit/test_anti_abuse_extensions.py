@@ -81,6 +81,15 @@ class AntiAbuseDockerfileTests(unittest.TestCase):
                     with self.subTest(line=line, name=name):
                         self.assertNotIn(name, line)
 
+    def test_build_guard_tests_each_bundled_dir_in_one_run(self) -> None:
+        start = self.text.index("RUN test -d /var/www/html/extensions/AbuseFilter")
+        statement = self.text[start:].split("\n\n", 1)[0]
+        # A failing test must fail the build, so no "||" may mask it.
+        self.assertNotIn("||", statement)
+        for name in ANTI_ABUSE:
+            with self.subTest(name=name):
+                self.assertIn(f"test -d /var/www/html/extensions/{name}", statement)
+
     def test_dockerfile_is_lf(self) -> None:
         self.assertNotIn(b"\r", DOCKERFILE.read_bytes())
 
