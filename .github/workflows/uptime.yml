@@ -1,0 +1,140 @@
+name: uptime
+
+# Off-host probe of the public wiki. It runs on GitHub, so it sees an outage of the host itself.
+# Alerts once per failure transition: a failing run posts only when the previous scheduled run's
+# probe did not fail. A failed Check configuration (WIKI_BASE_URL unset) does not count as a probe
+# failure, so the first real outage after it still alerts. Only a probe failure suppresses an alert.
+# The --event schedule filter below ignores workflow_dispatch runs, so manual runs never change the
+# previous state.
+# Scheduled workflows in public repositories are disabled automatically after 60 days without
+# repository activity. If the probe stops reporting, re-enable it under Actions. Runbook entry: LR-30.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: uptime-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - name: Check configuration
+        env:
+          BASE_URL: ${{ vars.WIKI_BASE_URL }}
+        run: |
+          if [ -z "$BASE_URL" ]; then
+            echo "::error::repository variable WIKI_BASE_URL is not set; the uptime probe cannot run"
+            exit 1
+          fi
+
+      - name: Probe the wiki
+        id: probe
+        timeout-minutes: 5
+        env:
+          BASE_URL: ${{ vars.WIKI_BASE_URL }}
+        run: |
+          set -o pipefail
+          base="${BASE_URL%/}"
+          failed=""
+          check() {
+            local label="$1"
+            shift
+            if "$@" >/dev/null 2>&1; then
+              echo "ok: $label"
+            else
+              echo "::error::probe failed: $label"
+              failed="$failed $label"
+            fi
+          }
+          main_page() {
+            local code
+            code=$(curl --fail --silent --proto '=https' --max-time 20 --output /dev/null \
+              --write-out '%{http_code}' "$base/index.php?title=Main_Page") && [ "$code" = "200" ]
+          }
+          api_siteinfo() {
+            local code
+            code=$(curl --fail --silent --proto '=https' --max-time 20 \
+              --output "${RUNNER_TEMP:-/tmp}/siteinfo.json" --write-out '%{http_code}' \
+              "$base/api.php?action=query&meta=siteinfo&format=json") && [ "$code" = "200" ] \
+              && jq -e '.query.general' "${RUNNER_TEMP:-/tmp}/siteinfo.json" >/dev/null
+          }
+          load_startup() {
+            curl --fail --silent --proto '=https' --max-time 20 --output /dev/null \
+              "$base/load.php?modules=startup&only=scripts&raw=1"
+          }
+          check main-page main_page
+          check api-siteinfo api_siteinfo
+          check load-startup load_startup
+          if [ -n "$failed" ]; then
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            echo "failures=${failed# }" >> "$GITHUB_OUTPUT"
+          else
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Alert on a failure transition
+        if: steps.probe.outputs.failed == 'true'
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FAILURES: ${{ steps.probe.outputs.failures }}
+          UPTIME_ALERT_WEBHOOK: ${{ secrets.UPTIME_ALERT_WEBHOOK }}
+        run: |
+          set -o pipefail
+          # Newest completed scheduled run other than this one, skipping cancelled and skipped runs.
+          # An API failure leaves the list empty, which means there is no previous run ("none").
+          runs=$(gh run list --workflow uptime.yml --event schedule --status completed --limit 5 \
+            --json databaseId,conclusion) || runs='[]'
+          prev_run=$(printf '%s' "$runs" \
+            | jq -r --argjson current "$RUN_ID" '[.[] | select(.databaseId != $current)
+                | select(.conclusion != "cancelled" and .conclusion != "skipped")][0].databaseId // "none"') \
+            || prev_run=none
+          previous=none
+          if [ "$prev_run" != none ]; then
+            # "down" only when that run's probe step failed and its configuration check passed;
+            # "up" is any other finished probe, including a run with no probe job.
+            previous=$(gh run view "$prev_run" --json jobs \
+              | jq -r '[.jobs[] | select(.name == "probe") | .steps[]] as $steps
+                | if (any($steps[]; .name == "Fail the job when the wiki is down" and .conclusion == "failure")
+                      and (any($steps[]; .name == "Check configuration" and .conclusion == "failure") | not))
+                  then "down" else "up" end') \
+              || previous=none
+          fi
+          echo "previous scheduled probe: $previous"
+          if [ "$previous" = "down" ]; then
+            echo "the previous scheduled probe also failed; no new alert"
+            exit 0
+          fi
+          if [ -z "$UPTIME_ALERT_WEBHOOK" ]; then
+            echo "::warning::alert webhook secret is not set; no alert posted"
+            exit 0
+          fi
+          # A failed post is not retried. The next run sees this run's probe failed and stays quiet.
+          # Accepted: a lost alert is preferred to a second post for the same outage.
+          payload=$(jq -n --arg text "SGW wiki uptime check failed ($FAILURES). Run: $RUN_URL" '{text: $text}')
+          if curl --fail --silent --proto '=https' --max-time 20 --header 'Content-Type: application/json' \
+            --data "$payload" "$UPTIME_ALERT_WEBHOOK" >/dev/null; then
+            echo "alert posted"
+          else
+            echo "::error::alert post failed; the webhook response is not shown"
+          fi
+
+      - name: Fail the job when the wiki is down
+        if: failure() || steps.probe.outputs.failed == 'true'
+        env:
+          FAILURES: ${{ steps.probe.outputs.failures }}
+        run: |
+          echo "::error::uptime job failed; probe failures: ${FAILURES:-none recorded}"
+          exit 1

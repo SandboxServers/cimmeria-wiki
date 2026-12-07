@@ -17,8 +17,18 @@ PROTOTYPE = True
 PIN = re.compile(r"^[0-9a-f]{40}$")
 # Deliberately scans the raw text, comments included, not the parsed tree: a
 # secret named in a comment is still a leak risk and should be reviewed.
-SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
-ALLOWED_SECRETS = {"GITHUB_TOKEN"}
+# Contexts are case-insensitive in GitHub expressions, so the matching is too.
+SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)", re.IGNORECASE)
+# Any secrets token not directly followed by .NAME (secrets['X'], toJSON(secrets), secrets . X,
+# a bare secrets: key) hides the name from SECRET, so it is refused outright.
+SECRET_INDEX = re.compile(r"(?<![\w.])secrets\b(?!\.[A-Za-z_])", re.IGNORECASE)
+# A YAML escape (\x, \u, \U or a backslash before a line break) inside a double-quoted scalar.
+ESCAPE = re.compile(r"\\(?:[xuU]|\r?\n)")
+# GITHUB_TOKEN is allowed in every workflow. The uptime alert webhook is allowed only in uptime.yml,
+# and only while that workflow's triggers are exactly schedule and/or workflow_dispatch.
+UPTIME_WORKFLOW = "uptime.yml"
+UPTIME_SECRET = "UPTIME_ALERT_WEBHOOK"
+UPTIME_TRIGGERS = {"schedule", "workflow_dispatch"}
 # WB-19a: the local-only waiver (release.ps1 promote -LocalOnly, check_promote --local-only) is for local
 # drills and contract tests only. It must never appear in a workflow, so a CI promote cannot skip the pinned rule.
 # Case-insensitive, and an abbreviation counts: -Local, -LocalO, -localonly, --local (a prefix of --local-only).
@@ -44,6 +54,52 @@ def _pairs(node):
             yield from _pairs(item)
 
 
+def _strings(node):
+    """Yield every string key and value in a parsed YAML tree, list items included."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield from _strings(key)
+            yield from _strings(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _strings(item)
+
+
+def _scalar_nodes(node, seen=None):
+    """Yield every scalar node of a composed YAML tree, each once (aliases resolve to one node)."""
+    seen = set() if seen is None else seen
+    if id(node) in seen:
+        return
+    seen.add(id(node))
+    if isinstance(node, yaml.MappingNode):
+        for key, value in node.value:
+            yield from _scalar_nodes(key, seen)
+            yield from _scalar_nodes(value, seen)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            yield from _scalar_nodes(item, seen)
+    elif isinstance(node, yaml.ScalarNode):
+        yield node
+
+
+def _escape_problems(name: str, text: str) -> list[str]:
+    """Refuse \\x, \\u, \\U and backslash-newline escapes in a double-quoted scalar holding ${{.
+
+    YAML decodes those escapes, so `\\x73ecrets` reads as `secrets` after parsing while the raw
+    text never contains the word. The parsed-value scan catches the name; this refuses the trick.
+    """
+    for node in _scalar_nodes(yaml.compose(text, Loader=yaml.SafeLoader)):
+        if node.style != '"':
+            continue
+        raw = text[node.start_mark.index:node.end_mark.index]
+        if ("${{" in raw or "${{" in node.value) and ESCAPE.search(raw):
+            return [f"{name}: a double-quoted expression uses a \\x, \\u or line-break escape, "
+                    "write it without escapes"]
+    return []
+
+
 def _triggers(data):
     on = data.get("on", data.get(True))
     if isinstance(on, str):
@@ -59,6 +115,37 @@ def _grants(permissions, scope):
     if permissions == "write-all":
         return True
     return isinstance(permissions, dict) and permissions.get(scope) == "write"
+
+
+def _actions_access(permissions):
+    """True when a permissions block gives any Actions API access."""
+    if permissions in ("read-all", "write-all"):
+        return True
+    return isinstance(permissions, dict) and permissions.get("actions") in ("read", "write")
+
+
+def _uptime_permission_problems(where, granted):
+    """Problems with one uptime.yml permissions block: read scopes only, and actions: read or absent.
+
+    A missing block (None) is reported by the top-level permissions check instead.
+    """
+    if granted is None:
+        return []
+    if not isinstance(granted, dict):
+        return [f"{where} is {granted}, {UPTIME_WORKFLOW} may only grant read scopes"]
+    found = []
+    for scope, value in granted.items():
+        allowed = ("read",) if scope == "actions" else ("read", "none")
+        if value not in allowed:
+            found.append(f"{where} sets {scope}: {value}, {UPTIME_WORKFLOW} may only read")
+    return found
+
+
+def _secret_allowed(name, triggers, secret):
+    if secret.upper() == "GITHUB_TOKEN":
+        return True
+    return (name == UPTIME_WORKFLOW and secret.upper() == UPTIME_SECRET
+            and bool(triggers) and set(triggers) <= UPTIME_TRIGGERS)
 
 
 def _jobs(data):
@@ -100,6 +187,10 @@ def _statements(text: str, pattern: re.Pattern) -> list[str]:
 def _check_permissions(name: str, data: dict) -> list[str]:
     found = []
     for where, granted in _grant_scopes(data):
+        if name == UPTIME_WORKFLOW:
+            found.extend(f"{name}: {msg}" for msg in _uptime_permission_problems(where, granted))
+        elif _actions_access(granted):
+            found.append(f"{name}: {where} grants Actions access, only {UPTIME_WORKFLOW} may")
         if _grants(granted, "id-token"):
             if name != "release.yml":
                 found.append(f"{name}: id-token: write is only allowed in release.yml")
@@ -161,11 +252,26 @@ def _check_file(path: Path) -> list[str]:
             if not PREFER_INDEX_FALSE.search(command):
                 found.append(f"{name}: docker buildx imagetools create lacks --prefer-index=false")
 
-    for secret in SECRET.findall(text):
-        if secret not in ALLOWED_SECRETS:
-            found.append(f"{name}: references secrets.{secret}, only GITHUB_TOKEN is allowed")
-    if LOCAL_ONLY.search(text):
+    # Each rule scans the raw text (comments included) and every parsed string, so a YAML escape
+    # such as "\x73ecrets" cannot hide a name. A secret named in both places is reported once.
+    texts = [text, *_strings(data)]
+    names: dict[str, str] = {}
+    for source in texts:
+        for secret in SECRET.findall(source):
+            names.setdefault(secret.upper(), secret)
+    for secret in names.values():
+        if not _secret_allowed(name, triggers, secret):
+            found.append(f"{name}: references secrets.{secret}, which this workflow may not use")
+    if any(SECRET_INDEX.search(source) for source in texts):
+        found.append(f"{name}: references secrets without a direct .NAME (indexed, spread or passed "
+                     "whole), name each secret as secrets.NAME")
+    for job_name, job in _jobs(data):
+        if any(key == "secrets" for key, _ in _pairs(job)):
+            found.append(f"{name}: job {job_name} passes secrets by key (secrets: inherit or a map), "
+                         "name each secret as secrets.NAME")
+    if any(LOCAL_ONLY.search(source) for source in texts):
         found.append(f"{name}: contains --local-only or -LocalOnly, which are for local drills only")
+    found.extend(_escape_problems(name, text))
     return found
 
 
