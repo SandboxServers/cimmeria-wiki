@@ -12,9 +12,10 @@ Watchtower polls every 300 seconds (five minutes), runs with `--scope cimwiki` a
 
 The public proxy, `board-proxy` (Caddy), runs on the Docker host network. A container on the host network cannot join a Docker network, so this stack does not use an external network and needs no network name from the environment.
 
-- `web` joins `public` (a normal bridge network) and `wiki` (internal, used for the database). It is the only service that publishes a port.
-- `web` publishes one port, bound to loopback only, from `CIMWIKI_HTTP_PORT`. The host proxy forwards to that loopback port. Container port 80 is Apache in the web image.
-- `db` and `files` join `wiki` only and publish nothing. The public proxy reaches `web` only, never `files`. `files` is not reachable from the host, so the image path that serves uploaded files has to be checked before the first install.
+- `web` joins `public` (a normal bridge network) and `wiki` (internal, used for the database). It publishes one port, bound to loopback only, from `CIMWIKI_HTTP_PORT`. The public proxy forwards every request to that port. Container port 80 is Apache in the web image.
+- `files` joins `public` and `wiki`. It publishes one port, bound to loopback only, from `CIMWIKI_FILES_PORT`. Container port 80 is the nginx listen port. The public proxy forwards only `/images/` to that port. Docker does not publish ports on an internal network, so `files` needs `public` as well.
+- `db` joins `wiki` only and publishes nothing.
+- The public proxy reaches `web` for everything and `files` for `/images/` only. Check after the first install that a file under `/images/` is served by `files` and that a request for any other path on the `files` port does not return a file.
 
 ## Watchtower on this host
 
@@ -51,7 +52,7 @@ A failed pre-update or post-update leaves `deploy-mode` in place and writes one 
 
 These steps are for the owner or a human operator. Agents never run them.
 
-1. First install: name the Watchtower image and digest the colo runs, and confirm the host is `linux/amd64`. Run the scope check in the section above. Confirm the GHCR package is public with no cleanup policy that deletes untagged versions. Create `state/flags`, `state/checkpoints` and `state/logs`, and make `state/logs` writable by the web server user. Copy `compose.yaml`, `nginx.conf` and the production `LocalSettings.php` (to `state/LocalSettings.php`) to the host. Put a value for every name in `env.example` in the secret store, and expose them to compose, including the loopback port for `CIMWIKI_HTTP_PORT`. Configure the public proxy to forward to that loopback port. Run `docker compose pull`, then `docker compose up -d db files web`. Install MediaWiki on the first start. Then run `docker compose up -d watchtower`. Send one test notification and confirm it arrives.
+1. First install: name the Watchtower image and digest the colo runs, and confirm the host is `linux/amd64`. Run the scope check in the section above. Confirm the GHCR package is public with no cleanup policy that deletes untagged versions. Create `state/flags`, `state/checkpoints` and `state/logs`, and make `state/logs` writable by the web server user. Copy `compose.yaml`, `nginx.conf` and the production `LocalSettings.php` (to `state/LocalSettings.php`) to the host. Put a value for every name in `env.example` in the secret store, and expose them to compose, including the loopback ports for `CIMWIKI_HTTP_PORT` and `CIMWIKI_FILES_PORT`. Configure the public proxy to forward every request to the `CIMWIKI_HTTP_PORT` port and `/images/` requests to the `CIMWIKI_FILES_PORT` port. Run `docker compose pull`, then `docker compose up -d db files web`. Install MediaWiki on the first start. Then run `docker compose up -d watchtower`. Send one test notification and confirm it arrives.
 2. Rollback: dispatch the release workflow with the rollback mode and the earlier tag. Watchtower picks up the new `:live` within five minutes.
 3. Restore across a schema change: stop `watchtower` and `web`. In `db`, drop and recreate the `wiki` database and load the chosen `state/checkpoints` dump as the root user, with the password taken from the container environment and never on a command line. Start `web`, remove `deploy-mode` (and `read-only`, if set) by hand, then start `watchtower`.
 4. Clearing a failed deploy: read `state/logs/deploy.log`, fix the cause, then remove `state/flags/deploy-mode` by hand.

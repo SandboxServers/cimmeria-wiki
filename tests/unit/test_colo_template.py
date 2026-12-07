@@ -30,8 +30,9 @@ WEB_IMAGE = "ghcr.io/sandboxservers/cimmeria-wiki:live"
 SECRET_KEY_RE = re.compile(r"PASSWORD|SECRET|TOKEN|KEY|URL|USER|SERVER|HEALTH")
 REF_RE = re.compile(r"^\$\{[A-Z][A-Z0-9_]*(:\?[^}]*)?\}$")
 PINNED_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
-PORT_RE = re.compile(r"^127\.0\.0\.1:\$\{CIMWIKI_HTTP_PORT[^}]*\}:80$")
-LOOPBACK_PORT_TEXT = '"127.0.0.1:${CIMWIKI_HTTP_PORT'
+WEB_PORT_RE = re.compile(r"^127\.0\.0\.1:\$\{CIMWIKI_HTTP_PORT[^}]*\}:80$")
+FILES_PORT_RE = re.compile(r"^127\.0\.0\.1:\$\{CIMWIKI_FILES_PORT[^}]*\}:80$")
+LOOPBACK_PORT_TEXTS = ('"127.0.0.1:${CIMWIKI_HTTP_PORT', '"127.0.0.1:${CIMWIKI_FILES_PORT')
 IP_TOKEN_RE = re.compile(r"[0-9A-Fa-f:.]+")
 HOST_KEYS = {"hostname", "domainname", "extra_hosts", "dns", "env_file"}
 
@@ -167,11 +168,14 @@ class ColoTemplateTest(unittest.TestCase):
                 for mount in mounts:
                     self.assertTrue(mount.endswith(":ro"), mount)
 
-    def test_t6_colo_text_has_no_ip_literal_except_the_loopback_port(self) -> None:
-        # The only address allowed in the colo file is the loopback bind on web's port line (checked by t8).
-        self.assertEqual(self.colo_text.count(LOOPBACK_PORT_TEXT), 1)
-        text_without_port = self.colo_text.replace(LOOPBACK_PORT_TEXT, "")
-        self.assertEqual(_ip_literals(text_without_port), [])
+    def test_t6_colo_text_has_no_ip_literal_except_the_two_loopback_ports(self) -> None:
+        # The only address allowed in the colo file is the loopback bind on web's and files' port lines (checked by t8).
+        self.assertEqual(self.colo_text.count("127.0.0.1"), 2)
+        text_without_ports = self.colo_text
+        for text in LOOPBACK_PORT_TEXTS:
+            self.assertEqual(self.colo_text.count(text), 1, text)
+            text_without_ports = text_without_ports.replace(text, "")
+        self.assertEqual(_ip_literals(text_without_ports), [])
         self.assertEqual(_ip_literals(self.env_text), [])
 
     def test_t6_local_file_has_no_non_loopback_literal(self) -> None:
@@ -199,17 +203,22 @@ class ColoTemplateTest(unittest.TestCase):
         refs = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)", self.colo_text))
         self.assertEqual(set(names), refs)
         self.assertIn("CIMWIKI_HTTP_PORT", names)
+        self.assertIn("CIMWIKI_FILES_PORT", names)
         self.assertNotIn("CIMWIKI_EDGE_NETWORK", names)
 
-    def test_t8_only_web_publishes_one_loopback_port(self) -> None:
+    def test_t8_web_and_files_each_publish_one_loopback_port(self) -> None:
         self.assertEqual(_walk_keys(self.colo) & HOST_KEYS, set())
+        published = {}
         for svc_name, svc in self.colo["services"].items():
-            if svc_name != "web":
-                with self.subTest(service=svc_name):
-                    self.assertNotIn("ports", svc)
-        ports = [str(p) for p in self.colo["services"]["web"].get("ports") or []]
-        self.assertEqual(len(ports), 1)
-        self.assertRegex(ports[0], PORT_RE)
+            ports = [str(p) for p in svc.get("ports") or []]
+            if ports:
+                published[svc_name] = ports
+        self.assertEqual(sorted(published), ["files", "web"])
+        self.assertEqual(sum(len(p) for p in published.values()), 2)
+        self.assertEqual(len(published["web"]), 1)
+        self.assertRegex(published["web"][0], WEB_PORT_RE)
+        self.assertEqual(len(published["files"]), 1)
+        self.assertRegex(published["files"][0], FILES_PORT_RE)
         for text in (self.colo_text, self.env_text):
             self.assertIsNone(re.search(r"https?://", text, re.IGNORECASE))
 
@@ -235,8 +244,9 @@ class ColoTemplateTest(unittest.TestCase):
         self.assertEqual(_ip_literals(self.readme_text), [])
         self.assertIsNone(re.search(r"[A-Za-z_][A-Za-z0-9_]*=\S", self.readme_text))
 
-    def test_t12_web_joins_public_and_wiki_networks_and_none_is_external(self) -> None:
+    def test_t12_web_and_files_join_public_and_db_joins_wiki_only(self) -> None:
         # The host proxy is on the host network and cannot join a docker network, so no network is external.
+        # wiki is internal, and Docker does not publish ports on an internal network, so files needs public.
         networks = self.colo["networks"]
         self.assertEqual(sorted(networks), ["public", "wiki"])
         for name, net in networks.items():
@@ -245,6 +255,8 @@ class ColoTemplateTest(unittest.TestCase):
         self.assertIs(networks["wiki"].get("internal"), True)
         self.assertIsNone(networks["public"].get("internal"))
         self.assertEqual(sorted(self.colo["services"]["web"]["networks"]), ["public", "wiki"])
+        self.assertEqual(sorted(self.colo["services"]["files"]["networks"]), ["public", "wiki"])
+        self.assertEqual(sorted(self.colo["services"]["db"]["networks"]), ["wiki"])
         self.assertNotIn("edge", self.colo_text)
 
     def test_t13_colo_nginx_conf_is_a_copy_of_the_stack_file(self) -> None:

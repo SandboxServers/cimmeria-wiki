@@ -1,7 +1,8 @@
 # Colo template for the wiki (WB-18c). Template only: nothing in this repository deploys it.
 # Values come from the secret store, by name (see env.example). No value is written in this file.
 # The public proxy (board-proxy, Caddy) runs on the Docker HOST network, so it cannot join a docker network.
-# It reaches web through one loopback port: web is the only service that publishes a port, and only on loopback.
+# It reaches web through one loopback port, and files (uploaded images) through a second one.
+# web and files are the only services that publish a port, and both bind to loopback only.
 # The host runs a global, unscoped Watchtower (WATCHTOWER_LABEL_ENABLE=true). It acts on any container labelled
 # watchtower.enable=true, so no service here carries that label. Only web carries the scope label cimwiki.
 # db, files and watchtower carry enable=false, which opts them out of the global Watchtower; it is harmless for ours.
@@ -57,7 +58,7 @@ services:
     networks:
       - wiki
       - public
-    # The only published port: loopback, read by the host proxy. Container port 80 is Apache in the web image.
+    # Published port: loopback, read by the host proxy for every path. Container port 80 is Apache in the web image.
     ports:
       - "127.0.0.1:${CIMWIKI_HTTP_PORT:?set CIMWIKI_HTTP_PORT to the loopback port the public proxy forwards to}:80"
     labels:
@@ -69,8 +70,13 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - images:/var/www/html/images:ro
+    # Published port: loopback, read by the host proxy for /images/ only. Container port 80 is nginx.conf's listen port.
+    # files also joins public: Docker does not publish ports on an internal network, and wiki is internal.
     networks:
       - wiki
+      - public
+    ports:
+      - "127.0.0.1:${CIMWIKI_FILES_PORT:?set CIMWIKI_FILES_PORT to the loopback port the public proxy forwards /images/ to}:80"
     labels:
       com.centurylinklabs.watchtower.enable: "false"
 

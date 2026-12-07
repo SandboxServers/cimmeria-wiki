@@ -102,7 +102,7 @@ if ($Lint) {
             $saved = @{}
             foreach ($n in $names) {
                 $saved[$n] = [Environment]::GetEnvironmentVariable($n)
-                $value = if ($n -eq 'WATCHTOWER_NOTIFICATIONS_LEVEL') { 'info' } elseif ($n -eq 'CIMWIKI_HTTP_PORT') { '18080' } else { 'placeholder' }
+                $value = if ($n -eq 'WATCHTOWER_NOTIFICATIONS_LEVEL') { 'info' } elseif ($n -eq 'CIMWIKI_HTTP_PORT') { '18080' } elseif ($n -eq 'CIMWIKI_FILES_PORT') { '18081' } else { 'placeholder' }
                 [Environment]::SetEnvironmentVariable($n, $value)
             }
             try {
