@@ -210,6 +210,14 @@ if ( $cimwikiCaptchaQuestion !== '' && $cimwikiCaptchaAnswer !== '' ) {
 	$wgCaptchaQuestions = [ [ 'question' => $cimwikiCaptchaQuestion, 'answer' => $cimwikiCaptchaAnswer ] ];
 	// Trigger keys as in the ConfirmEdit README of the pinned image. Edits, creates, account creation and failed logins get the captcha.
 	$wgCaptchaTriggers = [ 'edit' => true, 'create' => true, 'sendemail' => false, 'addurl' => true, 'createaccount' => true, 'badlogin' => true ];
+		// skipcaptcha is not a reader right and gives anonymous or ordinary users nothing. These automation and staff
+		// groups skip the captcha on API edits. '*' and 'user' never get it. Set here, inside the captcha block only.
+		$wgGroupPermissions['sync-bot']['skipcaptcha'] = true;
+		$wgGroupPermissions['import-bot']['skipcaptcha'] = true;
+		$wgGroupPermissions['feedback-bot']['skipcaptcha'] = true;
+		$wgGroupPermissions['ai-agent']['skipcaptcha'] = true;
+		$wgGroupPermissions['moderator']['skipcaptcha'] = true;
+		$wgGroupPermissions['trusted']['skipcaptcha'] = true;
 }
 // No central filter database: no filter set is fetched from another wiki.
 $wgAbuseFilterCentralDB = false;

@@ -1,7 +1,8 @@
 """Static checks for the LR-13 anti-abuse block and the CAPTCHA block in the production settings.
 
-The helpers (PROD, _code_lines, _literals, _literal_problems) are imported from
-tests/unit/test_prod_settings.py, not copied. Nothing here runs PHP or touches a live stack.
+The helpers (PROD, _code_lines, _group_state, _literal_problems, _literals and the containment
+constants) are imported from tests/unit/test_prod_settings.py, not copied. Nothing here runs PHP
+or touches a live stack.
 """
 
 from __future__ import annotations
@@ -9,7 +10,15 @@ from __future__ import annotations
 import re
 import unittest
 
-from tests.unit.test_prod_settings import PROD, _code_lines, _group_state, _literal_problems, _literals
+from tests.unit.test_prod_settings import (
+    CONTAINMENT_RIGHTS,
+    OPEN_GROUPS,
+    PROD,
+    _code_lines,
+    _group_state,
+    _literal_problems,
+    _literals,
+)
 
 ANTI_ABUSE_LOADS = ("AbuseFilter", "SpamBlacklist", "TitleBlacklist", "Nuke")
 # Rights the loaded extensions give '*' or 'user' that expose filter or spam-hit logs. Each must end false.
@@ -21,6 +30,11 @@ READER_REVOKES = [
     ("user", "abusefilter-blocked-external-domains-log"),
     ("user", "spamblacklistlog"),
 ]
+# Automation and staff groups that skip the captcha on API edits. They are set only inside the captcha block.
+# Order matches the prod file. Each group is defined there. '*' and 'user' never appear here.
+SKIPCAPTCHA_GROUPS = ("sync-bot", "import-bot", "feedback-bot", "ai-agent", "moderator", "trusted")
+SKIPCAPTCHA_LINES = [f"$wgGroupPermissions['{group}']['skipcaptcha'] = true;" for group in SKIPCAPTCHA_GROUPS]
+SKIPCAPTCHA_ASSIGN = re.compile(r"^\$wgGroupPermissions\[.+\]\['skipcaptcha'\]\s*=")
 ANTI_ABUSE_BEGIN = "// LR-13 anti-abuse begin"
 ANTI_ABUSE_END = "// LR-13 anti-abuse end"
 
@@ -34,14 +48,11 @@ def _anti_abuse_block(text: str) -> list[str]:
     return lines[start + 1:end]
 
 
-
-
 class AntiAbuseStatic(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.prod = PROD.read_text(encoding="utf-8")
         cls.code = _code_lines(cls.prod)
-
 
     def test_anti_abuse_extensions_load_once_inside_the_block(self) -> None:
         block = _anti_abuse_block(self.prod)
@@ -51,10 +62,12 @@ class AntiAbuseStatic(unittest.TestCase):
                 self.assertEqual(self.code.count(line), 1)
                 self.assertIn(line, block)
 
-    def test_anti_abuse_block_adds_no_grant(self) -> None:
+    def test_anti_abuse_block_adds_no_grant_except_skipcaptcha(self) -> None:
+        # The only true grant in the block is skipcaptcha for the listed groups, inside the captcha block.
         block = _anti_abuse_block(self.prod)
         self.assertEqual([line for line in block if "$wgGrantPermissions" in line], [])
-        self.assertEqual([line for line in block if re.search(r"\]\s*=\s*true;", line)], [])
+        grants = [line for line in block if re.search(r"\]\s*=\s*true;", line)]
+        self.assertEqual(grants, SKIPCAPTCHA_LINES)
 
     def test_readers_hold_no_filter_or_log_right_after_the_loads(self) -> None:
         state, problems = _group_state(self.code)
@@ -83,11 +96,13 @@ class AntiAbuseStatic(unittest.TestCase):
         block = _anti_abuse_block(self.prod)
         self.assertIn("$wgAbuseFilterCentralDB = false;", block)
         self.assertIn("$wgBlacklistSettings = [ 'spam' => [ 'files' => [] ] ];", block)
+        # The title blacklist reads only the on-wiki MediaWiki:Titleblacklist page, never a remote source.
+        self.assertIn("$wgTitleBlacklistSources = [ [ 'type' => 'localpage', 'src' => 'MediaWiki:Titleblacklist' ] ];", block)
         for line in block:
             with self.subTest(line=line):
                 self.assertNotIn("http", line.lower())
         actions = next(line for line in block if line.startswith("$wgAbuseFilterActions"))
-        for action in ("block", "blockautopromote", "rangeblock", "degroup"):
+        for action in ("throttle", "block", "blockautopromote", "rangeblock", "degroup"):
             self.assertIn(f"'{action}' => false", actions)
             self.assertNotRegex(actions, rf"'{action}' => true")
 
@@ -95,10 +110,12 @@ class AntiAbuseStatic(unittest.TestCase):
 CAPTCHA_IF = "if ( $cimwikiCaptchaQuestion !== '' && $cimwikiCaptchaAnswer !== '' ) {"
 CAPTCHA_READ = re.compile(r"^\$cimwikiCaptcha(Question|Answer) = \(string\)getenv\( 'CIMWIKI_CAPTCHA_(QUESTION|ANSWER)' \);$")
 CAPTCHA_LOADS = ("ConfirmEdit", "ConfirmEdit/QuestyCaptcha")
-# Literals allowed inside the captcha block. Names and class and trigger keys only; no question or answer value.
+# Literals allowed inside the captcha block. Names, class, trigger keys and the skipcaptcha group names only;
+# no question or answer value.
 CAPTCHA_LITERALS = frozenset({
     "CIMWIKI_CAPTCHA_QUESTION", "CIMWIKI_CAPTCHA_ANSWER", "ConfirmEdit", "ConfirmEdit/QuestyCaptcha",
-    "QuestyCaptcha", "question", "answer", "edit", "create", "sendemail", "addurl", "createaccount", "badlogin", "",
+    "QuestyCaptcha", "question", "answer", "edit", "create", "sendemail", "addurl", "createaccount", "badlogin",
+    "skipcaptcha", *SKIPCAPTCHA_GROUPS, "",
 })
 
 
@@ -107,6 +124,27 @@ def _captcha_block(code: list[str]) -> list[str]:
     start = code.index(CAPTCHA_IF)
     end = code.index("}", start)
     return code[start:end + 1]
+
+
+def _skipcaptcha_problems(text: str) -> list[str]:
+    """Ordered evaluation of skipcaptcha in a settings text. An empty list means the rule holds.
+
+    The rule: '*' and 'user' never end true; each listed group ends true; every skipcaptcha
+    assignment sits inside the captcha block, the only place the captcha is enabled.
+    """
+    code = [line.strip() for line in _code_lines(text)]
+    state, problems = _group_state(code)
+    start = code.index(CAPTCHA_IF)
+    end = code.index("}", start)
+    out = [f"cannot model: {line}" for line in problems]
+    out += [f"{group} gets skipcaptcha" for group in OPEN_GROUPS if state.get((group, "skipcaptcha")) is True]
+    out += [f"{group} does not end true" for group in SKIPCAPTCHA_GROUPS if state.get((group, "skipcaptcha")) is not True]
+    out += [
+        f"outside the captcha block: {line}"
+        for index, line in enumerate(code)
+        if SKIPCAPTCHA_ASSIGN.match(line) and not start <= index <= end
+    ]
+    return out
 
 
 class CaptchaStatic(unittest.TestCase):
@@ -151,3 +189,64 @@ class CaptchaStatic(unittest.TestCase):
 
     def test_captcha_comment_says_account_opening_stays_blocked(self) -> None:
         self.assertIn("stays blocked until both are set", self.prod)
+
+    def test_skipcaptcha_is_granted_to_each_listed_group_inside_the_captcha_block(self) -> None:
+        block = _captcha_block(self.code)
+        for line in SKIPCAPTCHA_LINES:
+            with self.subTest(line=line):
+                self.assertIn(line, block)
+
+    def test_skipcaptcha_is_not_granted_to_star_or_user_anywhere(self) -> None:
+        for group in OPEN_GROUPS:
+            with self.subTest(group=group):
+                self.assertEqual([line for line in self.code if f"['{group}']['skipcaptcha']" in line], [])
+        state, _ = _group_state(self.code)
+        for group in OPEN_GROUPS:
+            with self.subTest(group=group):
+                self.assertIsNot(state.get((group, "skipcaptcha")), True)
+
+    def test_skipcaptcha_rules_hold_in_the_prod_file(self) -> None:
+        self.assertEqual(_skipcaptcha_problems(self.prod), [])
+
+    def test_containment_rights_stay_final_false_with_skipcaptcha(self) -> None:
+        state, _ = _group_state(self.code)
+        for pair in CONTAINMENT_RIGHTS:
+            with self.subTest(pair=pair):
+                self.assertIs(state.get(pair), False)
+
+
+class SkipCaptchaPlanted(unittest.TestCase):
+    # Each planted line is appended to the prod file and must turn the ordered evaluation red.
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.prod = PROD.read_text(encoding="utf-8")
+
+    def test_star_grant_goes_red(self) -> None:
+        failures = _skipcaptcha_problems(self.prod + "$wgGroupPermissions['*']['skipcaptcha'] = true;\n")
+        self.assertIn("* gets skipcaptcha", failures)
+
+    def test_user_grant_goes_red(self) -> None:
+        failures = _skipcaptcha_problems(self.prod + "$wgGroupPermissions['user']['skipcaptcha'] = true;\n")
+        self.assertIn("user gets skipcaptcha", failures)
+
+    def test_grant_after_the_captcha_block_goes_red(self) -> None:
+        failures = _skipcaptcha_problems(self.prod + "$wgGroupPermissions['sync-bot']['skipcaptcha'] = true;\n")
+        self.assertTrue(any(f.startswith("outside the captcha block:") for f in failures), failures)
+
+    def test_later_false_for_a_listed_group_goes_red(self) -> None:
+        failures = _skipcaptcha_problems(self.prod + "$wgGroupPermissions['ai-agent']['skipcaptcha'] = false;\n")
+        self.assertIn("ai-agent does not end true", failures)
+
+    def test_variable_key_grant_goes_red(self) -> None:
+        failures = _skipcaptcha_problems(self.prod + "$wgGroupPermissions[$cimwikiGroup]['skipcaptcha'] = true;\n")
+        self.assertTrue(any(f.startswith("cannot model:") for f in failures), failures)
+
+    def test_a_star_grant_leaves_the_containment_rights_false(self) -> None:
+        state, _ = _group_state(_code_lines(self.prod + "$wgGroupPermissions['*']['skipcaptcha'] = true;\n"))
+        for pair in CONTAINMENT_RIGHTS:
+            with self.subTest(pair=pair):
+                self.assertIs(state.get(pair), False)
+
+
+if __name__ == "__main__":
+    unittest.main()
