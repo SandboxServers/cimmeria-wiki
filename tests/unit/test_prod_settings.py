@@ -1,0 +1,166 @@
+"""Static checks for the production settings (LR-03 ADR, checks K1 and K5).
+
+Reads the production settings file, the host stub and the colo README. Nothing here
+runs PHP or touches a live stack.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PROD = ROOT / "stack" / "mediawiki" / "LocalSettings.prod.php"
+DOCKERFILE = ROOT / "stack" / "mediawiki" / "Dockerfile"
+STUB = ROOT / "deploy" / "colo" / "LocalSettings.stub.php"
+README = ROOT / "deploy" / "colo" / "README.md"
+
+# Pinned by K5: changing the stub is a reviewed diff. The README carries the same value.
+STUB_SHA256 = "90d5ccd1cbe5a0380a4db23b1c2a31ed4baf7062a5894c42a1434396d0f90405"
+
+STUB_LINES = [
+    "<?php",
+    "// cimwiki host stub: every setting is in the image. Do not edit; see docs/runbooks/host-settings.md.",
+    "require '/var/www/html/LocalSettings.prod.php';",
+]
+
+SECRET_ASSIGN = re.compile(r"^\s*(\$wgSecretKey|\$wgDBpassword|\$wgUpgradeKey|\$wgSMTP)\b[^=]*=\s*(.*?);\s*$")
+SECRET_KEY_NAME = re.compile(r"secret|password|token|apikey|key$", re.IGNORECASE)
+ENV_RHS = re.compile(r"^getenv\(\s*'CIMWIKI_[A-Z0-9_]+'\s*\)(\s*\?:\s*'')?$")
+ARRAY_KEY_PAIR = re.compile(r"'([^'\"]+)'\s*=>\s*(.*?),?\s*$")
+ARRAY_KEY_ASSIGN = re.compile(r"\[\s*'([^'\"]+)'\s*\]\s*=\s*(.*?);\s*$")
+STRING_LITERAL = re.compile(r"'([^'\n]*)'|\"([^\"\n]*)\"")
+HEX_SHAPE = re.compile(r"[0-9A-Fa-f]{24,}")
+TOKEN_SHAPE = re.compile(r"[A-Za-z0-9+/_-]{32,}={0,2}")
+IP_LITERAL = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
+INLINE_SECRET_VALUE = re.compile(r"(?i)(secret|password|passwd|api[_-]?key|token)['\"]?\s*(=>|[:=])\s*['\"][^'\"\s]{12,}")
+
+
+def _code_lines(text: str) -> list[str]:
+    """Lines that are code, not comment. Every comment in the prod file starts its line."""
+    out = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("//") or stripped.startswith("##") or stripped.startswith("#"):
+            continue
+        out.append(line)
+    return out
+
+
+def _literals(text: str) -> list[str]:
+    return [m.group(1) if m.group(1) is not None else m.group(2) for m in STRING_LITERAL.finditer(text)]
+
+
+class ProdSettingsStatic(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.prod = PROD.read_text(encoding="utf-8")
+        cls.code = _code_lines(cls.prod)
+
+    def test_k1_secret_assignments_read_only_from_cimwiki_env(self) -> None:
+        seen = 0
+        for line in self.code:
+            m = SECRET_ASSIGN.match(line)
+            if m:
+                seen += 1
+                self.assertIsNotNone(ENV_RHS.match(m.group(2).strip()), line)
+        self.assertGreaterEqual(seen, 2)
+
+    def test_k1_secret_array_keys_read_only_from_cimwiki_env(self) -> None:
+        for line in self.code:
+            for pattern in (ARRAY_KEY_PAIR, ARRAY_KEY_ASSIGN):
+                for m in pattern.finditer(line):
+                    if SECRET_KEY_NAME.search(m.group(1)):
+                        self.assertIsNotNone(ENV_RHS.match(m.group(2).strip()), line)
+
+    def test_k1_no_secret_shaped_literal(self) -> None:
+        for lit in _literals("\n".join(self.code)):
+            self.assertIsNone(HEX_SHAPE.search(lit), lit)
+            self.assertIsNone(TOKEN_SHAPE.search(lit), lit)
+
+    def test_k1_no_overlay_glob_or_p0_settings_require(self) -> None:
+        self.assertIsNone(re.search(r"\bglob\s*\(", "\n".join(self.code)))
+        self.assertIsNone(re.search(r"require\b.*LocalSettings\.php", "\n".join(self.code)))
+
+    def test_no_p0_strings_in_code(self) -> None:
+        joined = "\n".join(self.code)
+        self.assertNotIn("CimWiki P0", joined)
+        self.assertNotIn("p0-", joined)
+        self.assertIsNone(re.search(r"\bP0\b", joined))
+
+    def test_no_p0_grants_or_autoconfirm_hooks(self) -> None:
+        joined = "\n".join(self.code)
+        self.assertNotIn("$wgGrantPermissions", joined)
+        self.assertNotIn("$wgGrantPermissionGroups", joined)
+        self.assertNotIn("$wgAutopromote", joined)
+        self.assertNotIn("['autoconfirmed']['autopatrol']", joined)
+        self.assertNotIn("$wgCimWikiProbeSchema", joined)
+        self.assertNotIn("$wgRateLimits", joined)
+
+    def test_no_moderation_or_abuse_extension_config(self) -> None:
+        joined = "\n".join(self.code)
+        self.assertNotIn("Moderation", joined)
+        self.assertNotIn("wfLoadExtension( 'Bucket' )", joined)
+        self.assertNotIn("Abuse", joined)
+
+    def test_no_ip_literal_in_code(self) -> None:
+        self.assertEqual(IP_LITERAL.findall("\n".join(self.code)), [])
+
+    def test_no_inline_secret_value(self) -> None:
+        self.assertIsNone(INLINE_SECRET_VALUE.search(self.prod))
+
+    def test_required_vector_skin_and_article_path(self) -> None:
+        self.assertIn("wfLoadSkin( 'Vector' );", self.prod)
+        self.assertIn("$wgArticlePath = '/$1';", self.prod)
+        self.assertIn("$wgShowVersionInHTTPHeader = false;", self.prod)
+        self.assertIn("$wgForceHTTPS = true;", self.prod)
+        self.assertIn("'X-Powered-By'", self.prod)
+
+    def test_file_is_lf_and_under_500_lines(self) -> None:
+        raw = PROD.read_bytes()
+        self.assertNotIn(b"\r", raw)
+        self.assertLess(len(self.prod.splitlines()), 500)
+
+    def test_dockerfile_copies_prod_file_to_image_path(self) -> None:
+        text = DOCKERFILE.read_text(encoding="utf-8")
+        self.assertIn("COPY LocalSettings.prod.php /var/www/html/LocalSettings.prod.php", text)
+        self.assertNotRegex(text, r"COPY\s+LocalSettings\.php")
+
+
+class HostStubStatic(unittest.TestCase):
+    def test_stub_is_exactly_three_lines_with_final_newline(self) -> None:
+        raw = STUB.read_bytes()
+        self.assertNotIn(b"\r", raw)
+        self.assertTrue(raw.endswith(b"\n"))
+        self.assertFalse(raw.endswith(b"\n\n"))
+        self.assertEqual(raw.decode("utf-8").split("\n")[:-1], STUB_LINES)
+
+    def test_stub_has_no_secret_shaped_value(self) -> None:
+        text = STUB.read_text(encoding="utf-8")
+        for lit in _literals(text):
+            self.assertIsNone(HEX_SHAPE.search(lit), lit)
+            self.assertIsNone(TOKEN_SHAPE.search(lit), lit)
+        self.assertIsNone(INLINE_SECRET_VALUE.search(text))
+        self.assertNotIn("getenv", text)
+        self.assertIsNone(IP_LITERAL.search(text))
+
+    def test_k5_stub_hash_is_pinned(self) -> None:
+        self.assertEqual(hashlib.sha256(STUB.read_bytes()).hexdigest(), STUB_SHA256)
+
+    def test_readme_carries_the_same_hash_and_stub_text(self) -> None:
+        readme = README.read_text(encoding="utf-8")
+        self.assertIn(STUB_SHA256, readme)
+        self.assertIn("Verify sha256 before install", readme)
+        for line in STUB_LINES:
+            self.assertIn(line, readme)
+
+    def test_readme_is_crlf(self) -> None:
+        raw = README.read_bytes()
+        bare_lf = len(re.findall(rb"(?<!\r)\n", raw))
+        self.assertEqual(bare_lf, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
