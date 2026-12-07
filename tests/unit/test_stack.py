@@ -78,6 +78,26 @@ class ConfigHashTests(unittest.TestCase):
     def test_dockerfile_change_changes_hash(self) -> None:
         self.assertNotEqual(self._changed("stack/mediawiki/Dockerfile", "FROM other\n"), self.base)
 
+    def test_prod_settings_file_is_covered_once_it_exists(self) -> None:
+        # Absent at setUp, so the first write adds it; a second write must change the hash again.
+        added = self._changed("stack/mediawiki/LocalSettings.prod.php", "<?php // prod\n")
+        self.assertNotEqual(added, self.base)
+        self.assertNotEqual(self._changed("stack/mediawiki/LocalSettings.prod.php", "<?php // x\n"), added)
+
+    def test_colo_files_are_covered_by_the_hash(self) -> None:
+        for rel in ("deploy/colo/compose.yaml", "deploy/colo/nginx.conf",
+                    "deploy/colo/logrotate/cimwiki", "deploy/colo/README.md"):
+            with self.subTest(rel=rel):
+                self.assertNotEqual(self._changed(rel, "one\n"), self.base)
+        changed = self._changed("deploy/colo/logrotate/cimwiki", "two\n")
+        self.assertNotEqual(changed, self.base)
+
+    def test_colo_hash_is_stable_when_colo_files_do_not_change(self) -> None:
+        self._changed("deploy/colo/nginx.conf", "server {}\n")
+        with_colo = config_hash(self.root)
+        self.assertEqual(config_hash(self.root), with_colo)
+        self.assertEqual(self._changed("deploy/colo/nginx.conf", "server {}\n"), with_colo)
+
     def test_local_settings_and_lock_changes_change_hash(self) -> None:
         self.assertNotEqual(self._changed("stack/mediawiki/LocalSettings.php", "<?php\n"), self.base)
         self.assertNotEqual(self._changed("stack/versions.lock.json", "{}\n"), self.base)

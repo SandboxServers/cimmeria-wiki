@@ -95,10 +95,24 @@ def load_stack(root: Path) -> StackInfo:
     )
 
 
+def _colo_files(root: Path) -> list[Path]:
+    """Every regular file under deploy/colo, sorted by its path relative to that folder.
+
+    Empty when the folder does not exist yet.
+    """
+    colo = Path(root) / "deploy" / "colo"
+    if not colo.is_dir():
+        return []
+    files = (path for path in colo.rglob("*") if path.is_file())
+    return sorted(files, key=lambda path: path.relative_to(colo).as_posix())
+
+
 def config_hash(root: Path) -> str:
     """sha256 over LocalSettings.php, the active overlays (sorted by name), versions.lock.json,
-    files/nginx.conf, compose.yaml and mediawiki/Dockerfile. Each part is framed by its label
-    and length, so two different layouts never hash the same bytes."""
+    files/nginx.conf, compose.yaml and mediawiki/Dockerfile. When present, it also covers
+    mediawiki/LocalSettings.prod.php and every file under deploy/colo (sorted by path). A file
+    that does not exist yet is skipped. Each part is framed by its label and length, so two
+    different layouts never hash the same bytes."""
     root = Path(root)
     stack = root / "stack"
     digest = hashlib.sha256()
@@ -113,6 +127,12 @@ def config_hash(root: Path) -> str:
     add("files/nginx.conf", (stack / "files" / "nginx.conf").read_bytes())
     add("compose.yaml", (stack / "compose.yaml").read_bytes())
     add("mediawiki/Dockerfile", (stack / "mediawiki" / "Dockerfile").read_bytes())
+    prod = stack / "mediawiki" / "LocalSettings.prod.php"
+    if prod.is_file():
+        add("mediawiki/LocalSettings.prod.php", prod.read_bytes())
+    colo = Path(root) / "deploy" / "colo"
+    for path in _colo_files(root):
+        add(f"deploy/colo/{path.relative_to(colo).as_posix()}", path.read_bytes())
     return "sha256:" + digest.hexdigest()
 
 
