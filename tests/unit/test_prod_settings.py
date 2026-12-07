@@ -74,6 +74,38 @@ def _literals(text: str) -> list[str]:
     return [m.group(1) if m.group(1) is not None else m.group(2) for m in STRING_LITERAL.finditer(text)]
 
 
+def _assign_problems(code: list[str]) -> list[str]:
+    """K1: a secret assignment whose right-hand side is not getenv('CIMWIKI_...')."""
+    return [line for line in code if (m := SECRET_ASSIGN.match(line)) and ENV_RHS.match(m.group(2).strip()) is None]
+
+
+def _array_problems(code: list[str]) -> list[str]:
+    """K1: a secret-named array key whose value is not getenv('CIMWIKI_...')."""
+    out = []
+    for line in code:
+        for pattern in (ARRAY_KEY_PAIR, ARRAY_KEY_ASSIGN):
+            for m in pattern.finditer(line):
+                if SECRET_KEY_NAME.search(m.group(1)) and ENV_RHS.match(m.group(2).strip()) is None:
+                    out.append(line)
+    return out
+
+
+def _literal_problems(code: list[str]) -> list[str]:
+    """K1: a string literal shaped like a hex key or a long token."""
+    return [lit for lit in _literals("\n".join(code)) if HEX_SHAPE.search(lit) or TOKEN_SHAPE.search(lit)]
+
+
+def _load_problems(text: str) -> list[str]:
+    """K1: a glob of overlay files, or a require of the P0 LocalSettings.php."""
+    joined = "\n".join(_code_lines(text))
+    out = []
+    if re.search(r"\bglob\s*\(", joined):
+        out.append("glob(")
+    if re.search(r"require\b.*LocalSettings\.php", joined):
+        out.append("require of LocalSettings.php")
+    return out
+
+
 class ProdSettingsStatic(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -81,29 +113,18 @@ class ProdSettingsStatic(unittest.TestCase):
         cls.code = _code_lines(cls.prod)
 
     def test_k1_secret_assignments_read_only_from_cimwiki_env(self) -> None:
-        seen = 0
-        for line in self.code:
-            m = SECRET_ASSIGN.match(line)
-            if m:
-                seen += 1
-                self.assertIsNotNone(ENV_RHS.match(m.group(2).strip()), line)
+        seen = sum(1 for line in self.code if SECRET_ASSIGN.match(line))
         self.assertGreaterEqual(seen, 2)
+        self.assertEqual(_assign_problems(self.code), [])
 
     def test_k1_secret_array_keys_read_only_from_cimwiki_env(self) -> None:
-        for line in self.code:
-            for pattern in (ARRAY_KEY_PAIR, ARRAY_KEY_ASSIGN):
-                for m in pattern.finditer(line):
-                    if SECRET_KEY_NAME.search(m.group(1)):
-                        self.assertIsNotNone(ENV_RHS.match(m.group(2).strip()), line)
+        self.assertEqual(_array_problems(self.code), [])
 
     def test_k1_no_secret_shaped_literal(self) -> None:
-        for lit in _literals("\n".join(self.code)):
-            self.assertIsNone(HEX_SHAPE.search(lit), lit)
-            self.assertIsNone(TOKEN_SHAPE.search(lit), lit)
+        self.assertEqual(_literal_problems(self.code), [])
 
     def test_k1_no_overlay_glob_or_p0_settings_require(self) -> None:
-        self.assertIsNone(re.search(r"\bglob\s*\(", "\n".join(self.code)))
-        self.assertIsNone(re.search(r"require\b.*LocalSettings\.php", "\n".join(self.code)))
+        self.assertEqual(_load_problems(self.prod), [])
 
     def test_no_p0_strings_in_code(self) -> None:
         joined = "\n".join(self.code)
@@ -171,6 +192,40 @@ class ProdSettingsStatic(unittest.TestCase):
         text = DOCKERFILE.read_text(encoding="utf-8")
         self.assertIn("COPY LocalSettings.prod.php /var/www/html/LocalSettings.prod.php", text)
         self.assertNotRegex(text, r"COPY\s+LocalSettings\.php")
+
+
+# Planted fixtures: each one must turn the K1 checks red. They are held in memory, never written to disk.
+# Risk note (LR-17): the MediaWiki /mw-config installer writes its own LocalSettings.php. The K1 checks
+# keep the prod file the only settings source; the LR-17 packet must stop the installer from adding a second one.
+FIXTURE_HEX_SECRET_KEY = "$wgSecretKey = '0123456789abcdef0123456789abcdef';\n"
+FIXTURE_CLIENT_SECRET = "$wgCimWikiClient = [ 'clientSecret' => 'xxxxxxxxxxxxxxxxxxxxxxxx' ];\n"
+FIXTURE_OVERLAY_GLOB = "foreach ( glob( '/cimwiki/overlays/*.php' ) as $overlay ) { require $overlay; }\n"
+FIXTURE_P0_REQUIRE = "require '/var/www/html/LocalSettings.php';\n"
+FIXTURE_CLEAN_SECRET = "$wgSecretKey = getenv( 'CIMWIKI_SECRET_KEY' ) ?: '';\n"
+
+
+class K1PlantedFixtureStatic(unittest.TestCase):
+    def test_control_clean_env_secret_passes_every_check(self) -> None:
+        code = _code_lines(FIXTURE_CLEAN_SECRET)
+        self.assertEqual(_assign_problems(code), [])
+        self.assertEqual(_literal_problems(code), [])
+        self.assertEqual(_load_problems(FIXTURE_CLEAN_SECRET), [])
+
+    def test_hex_secret_key_literal_goes_red(self) -> None:
+        code = _code_lines(FIXTURE_HEX_SECRET_KEY)
+        self.assertEqual(len(_assign_problems(code)), 1)
+        self.assertEqual(len(_literal_problems(code)), 1)
+
+    def test_client_secret_literal_goes_red(self) -> None:
+        code = _code_lines(FIXTURE_CLIENT_SECRET)
+        self.assertEqual(len(_array_problems(code)), 1)
+        self.assertIsNotNone(INLINE_SECRET_VALUE.search(FIXTURE_CLIENT_SECRET))
+
+    def test_overlay_glob_goes_red(self) -> None:
+        self.assertEqual(_load_problems(FIXTURE_OVERLAY_GLOB), ["glob("])
+
+    def test_require_of_p0_settings_goes_red(self) -> None:
+        self.assertEqual(_load_problems(FIXTURE_P0_REQUIRE), ["require of LocalSettings.php"])
 
 
 class HostStubStatic(unittest.TestCase):
