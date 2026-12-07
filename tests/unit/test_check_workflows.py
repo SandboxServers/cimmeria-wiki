@@ -446,6 +446,41 @@ class BuildStepSecrets(unittest.TestCase):
                  "        run: docker compose up -d ${{ secrets.CIMWIKI_KEY }}\n")
         self.assertEqual(self.image_problems(steps), [IMAGE_REFERENCE_MSG])
 
+    def test_build_tool_forms_with_secret_are_rejected(self):
+        # LR-03b fix4: docker-compose, a -f file, a --context, up --build, podman, buildah, nerdctl and kaniko.
+        commands = (
+            "docker-compose build web",
+            "docker compose -f x.yml build web",
+            "docker --context remote build -t example:test .",
+            "docker compose up --build -d",
+            "docker buildx bake web",
+            "podman build -t example:test .",
+            "buildah bud -t example:test .",
+            "nerdctl build -t example:test .",
+            "/kaniko/executor --context .",
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                steps = (IMAGE_CHECKOUT + "      - name: Build\n        run: "
+                         + command + " ${{ secrets.CIMWIKI_KEY }}\n")
+                self.assertIn(build_message(2, "CIMWIKI_KEY"), self.image_problems(steps))
+
+    def test_build_tool_forms_with_github_token_only_pass(self):
+        steps = (IMAGE_CHECKOUT + "      - name: Build\n        env:\n"
+                 "          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n"
+                 "        run: docker compose -f x.yml build web\n")
+        self.assertEqual(self.image_problems(steps), [])
+
+    def test_non_build_docker_and_podman_commands_with_secret_pass(self):
+        # Negative: no build, bake, push or bud word as a command. build-web is a name, not the build verb.
+        commands = ("docker ps", "docker logs build-web", "docker run example:test",
+                    "podman ps", "docker compose up -d")
+        for command in commands:
+            with self.subTest(command=command):
+                steps = (IMAGE_CHECKOUT + "      - name: Check\n        run: "
+                         + command + " ${{ secrets.CIMWIKI_KEY }}\n")
+                self.assertEqual(self.image_problems(steps), [IMAGE_REFERENCE_MSG])
+
     def test_build_step_with_github_token_passes(self):
         steps = (IMAGE_CHECKOUT + "      - name: Build\n        env:\n"
                  "          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n"
