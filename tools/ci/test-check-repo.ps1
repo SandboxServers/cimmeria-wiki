@@ -237,6 +237,18 @@ Invoke-TextCase 'bearer keyword literal is flagged' 'deploy/app.env' ('CIMWIKI_B
 Invoke-TextCase 'cert keyword literal is flagged' 'deploy/app.env' ('CIMWIKI_CERT=' + $secretHex + "`n") 1
 Invoke-TextCase 'dsn keyword literal is flagged' 'deploy/app.env' ('CIMWIKI_DSN=' + $secretHex + "`n") 1
 Invoke-TextCase 'nonce keyword literal is flagged' 'deploy/app.env' ('CIMWIKI_NONCE=' + $secretHex + "`n") 1
+# LR-03b fix B8: negative cases for the B7 keywords (references, empty values, placeholders, short values,
+# a file path, prose and a getenv read).
+Invoke-TextCase 'private keyword reference is not flagged' 'deploy/app.env' 'CIMWIKI_PRIVATE=$CIMWIKI_PRIVATE' 0
+Invoke-TextCase 'PHP private setting read with getenv is not flagged' $php ('$wgOAuth2Private = getenv(''CIM_PRIV'');' + "`n") 0
+Invoke-TextCase 'jwt keyword empty is not flagged' 'deploy/app.env' 'CIMWIKI_JWT=' 0
+Invoke-TextCase 'hmac keyword placeholder is not flagged' 'deploy/app.env' 'CIMWIKI_HMAC=changeme-changeme-1' 0
+Invoke-TextCase 'bearer keyword angle placeholder is not flagged' 'deploy/app.env' 'CIMWIKI_BEARER=<your-bearer-here>' 0
+Invoke-TextCase 'cert keyword file path is not flagged' 'deploy/app.env' 'CIMWIKI_CERT=/etc/ssl/certs/wiki.pem' 0
+Invoke-TextCase 'cert keyword relative key path is not flagged' 'deploy/app.env' 'CIMWIKI_CERT=./run/tls/wiki.key' 0
+Invoke-TextCase 'dsn keyword reference is not flagged' 'deploy/app.env' 'CIMWIKI_DSN=${WIKI_DSN_VALUE}' 0
+Invoke-TextCase 'nonce keyword short value is not flagged' 'deploy/app.env' 'CIMWIKI_NONCE=sync-1' 0
+Invoke-TextCase 'keyword words in prose are not flagged' 'docs/notes.txt' 'Rotate the nonce and the jwt every quarter.' 0
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }
