@@ -227,6 +227,16 @@ Invoke-TextCase 'Kubernetes env entry read from a reference is not flagged' 'dep
 Invoke-TextCase 'Kubernetes env entry with an empty value is not flagged' 'deploy/k8s.yaml' ('        - name: CIMWIKI_SECRET_KEY' + "`n" + '          value:' + "`n") 0
 Invoke-TextCase 'YAML block scalar with a placeholder is not flagged' 'deploy/values.yaml' ("secretKey: |`n  <your-secret-here>`n") 0
 Invoke-TextCase 'log fragment pass=status=running is not flagged' 'docs/run-log.txt' 'drill finished after pass=status=running exit=0' 0
+# LR-03b fix B7: the keywords private, jwt, hmac, bearer, cert, dsn and nonce. A value under one of these
+# names is a literal when it is not a reference, placeholder or short value. A certificate or key file path is not.
+Invoke-TextCase 'private keyword literal is flagged' 'deploy/app.env' ('CIMWIKI_PRIVATE=' + $secretHex + "`n") 1
+Invoke-TextCase 'PHP private setting assigned a hex literal' $php ('$wgOAuth2Private = ''' + $secretHex + ''';' + "`n") 1
+Invoke-TextCase 'jwt keyword literal is flagged' 'deploy/app.env' ('CIMWIKI_JWT=' + $secretHex + "`n") 1
+Invoke-TextCase 'hmac keyword literal is flagged' 'deploy/app.env' ('CIMWIKI_HMAC=' + $secretHex + "`n") 1
+Invoke-TextCase 'bearer keyword literal is flagged' 'deploy/app.env' ('CIMWIKI_BEARER=' + $secretHex + "`n") 1
+Invoke-TextCase 'cert keyword literal is flagged' 'deploy/app.env' ('CIMWIKI_CERT=' + $secretHex + "`n") 1
+Invoke-TextCase 'dsn keyword literal is flagged' 'deploy/app.env' ('CIMWIKI_DSN=' + $secretHex + "`n") 1
+Invoke-TextCase 'nonce keyword literal is flagged' 'deploy/app.env' ('CIMWIKI_NONCE=' + $secretHex + "`n") 1
 [Console]::Out.WriteLine('test-check-repo: cases use a copy of the repository')
 foreach ($failure in $failures) { [Console]::Out.WriteLine("test-check-repo: FAIL $failure") }
 $status = if ($failures.Count -eq 0) { 'pass' } else { 'fail' }

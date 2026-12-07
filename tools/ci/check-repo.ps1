@@ -210,7 +210,7 @@ $secrets = @(
 # a placeholder. A placeholder must be the WHOLE value, so a real value that only contains example,
 # todo or your- is still flagged. Environment reads (getenv, env(), $_ENV, $_SERVER), references
 # ($VAR, ${VAR}, $(...), a leading ${{ ... }}) and empty values are not literals.
-$secretKeyword = '(?:secret|pass(?:word|wd|phrase)?|pwd|key|token|salt|signing|credential|auth)'
+$secretKeyword = '(?:secret|pass(?:word|wd|phrase)?|pwd|key|token|salt|signing|credential|auth|private|jwt|hmac|bearer|cert|dsn|nonce)'
 # A placeholder word may carry at most two dash or underscore segments, so a split real value is not whitelisted.
 $placeholder = '(?i)^(?:<[^<>]*>|\$\{[^{}]*\}|x{4,}|\*{4,}|\.{3,}|redacted|(?:change[_-]?me|replace[_-]?me|placeholder|dummy|example|todo)(?:[_-][a-z0-9]{1,11}){0,2}|your(?:[_-][a-z0-9]{1,11}){0,2}[_-]here)\z'
 # A quoted string, then a right-hand side that stops at an unquoted comma, semicolon or line end.
@@ -254,6 +254,8 @@ function Get-LineValue([string]$Raw) {
     $v = ($Raw.Trim() -replace ',$', '').Trim()
     # An environment read in any language is not a literal.
     if ($v -match '(?i)getenv|environ|process\.env|\$_(?:ENV|SERVER)') { return '' }
+    # A path to a certificate or key file is a reference to a file, not a literal. Base64 has no dot.
+    if ($v -match '^[\w~./-]*/[\w~./-]*\.(?:pem|crt|cer|key|p12|pfx|der)$') { return '' }
     if ($v.Length -ge 2 -and $v[0] -eq $v[-1] -and ($v[0] -eq '"' -or $v[0] -eq "'")) {
         $v = $v.Substring(1, $v.Length - 2)
     } else {
