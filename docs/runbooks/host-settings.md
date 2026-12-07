@@ -43,8 +43,10 @@ Run on `<host>` in `<stack-dir>`. Each step has an expected result and a rollbac
    If `web` is not running, either start it first (`docker compose up -d web`) or run the same check in a throwaway container:
 
    ```
-   docker compose run --rm --no-deps web sh -c 'for n in CIMWIKI_SERVER CIMWIKI_SECRET_KEY CIMWIKI_DB_PASSWORD; do if [ -n "$(printenv $n)" ]; then echo "$n present"; else echo "$n MISSING"; fi; done'
+   docker compose run --rm --no-deps --entrypoint sh web -c 'for n in CIMWIKI_SERVER CIMWIKI_SECRET_KEY CIMWIKI_DB_PASSWORD; do if [ -n "$(printenv $n)" ]; then echo "$n present"; else echo "$n MISSING"; fi; done'
    ```
+
+   The `--entrypoint sh` form is used because the plain form (`run ... web sh -c ...`) may be intercepted by the image entrypoint (unverified).
 
    Expected: three lines, each `<NAME> present`. Never run `env`, `printenv` without a name, or `docker compose config` here, because they print values. ROLLBACK: nothing changed yet. Fix the secret store and `.env`, then start again.
 
@@ -54,12 +56,13 @@ Run on `<host>` in `<stack-dir>`. Each step has an expected result and a rollbac
 
    ```
    test -s state/LocalSettings.php || echo "ABSENT OR EMPTY: stop and ask the owner"
+   test ! -e state/LocalSettings.php.bak-YYYYMMDD-HHMM
    cp -pn state/LocalSettings.php state/LocalSettings.php.bak-YYYYMMDD-HHMM
    ls -l state/LocalSettings.php.bak-YYYYMMDD-HHMM
    test -s state/LocalSettings.php.bak-YYYYMMDD-HHMM && echo "backup non-empty"
    ```
 
-   Replace `YYYYMMDD-HHMM` with the current date and time. If that name already exists, `cp -pn` does nothing: pick a new name, never reuse one. Expected: the backup exists, is non-empty and prints `backup non-empty`. Record the exact backup file name in the ticket, because Rollback needs it. ROLLBACK: nothing installed yet. Leave the backup in place.
+   If the first command printed ABSENT or the file is empty, STOP and ask the owner; do not continue. Replace `YYYYMMDD-HHMM` with the current date and time. The `test ! -e` line must succeed (exit status 0) before the `cp`. If the name already exists it fails: stop, pick a new name and start the step again, so an old backup can never pass for the new one. Never reuse a name; `cp -pn` also does nothing if the name exists. Expected: the backup exists, is non-empty and prints `backup non-empty`. Record the exact backup file name in the ticket, because Rollback needs it. ROLLBACK: nothing installed yet. Leave the backup in place.
 
 3. Install the stub. The source on the host is a checkout of this repository at the release being deployed, or a copy of `deploy/colo/LocalSettings.stub.php` taken from the repository at that release. The exact location of that copy on `<host>` is UNVERIFIED: the owner records it in the ticket. In the commands below it is written `<stub-source>`.
 
@@ -75,7 +78,7 @@ Run on `<host>` in `<stack-dir>`. Each step has an expected result and a rollbac
    cp <stub-source>/LocalSettings.stub.php state/LocalSettings.php
    ```
 
-   Expected: no output. ROLLBACK: see "Rollback".
+   Expected: no output. The copy lands in the running container immediately (same inode), so the stub is live before the step 5 restart; this is contained because the stub requires the production file. ROLLBACK: see "Rollback".
 
 4. Verify the installed file against the owner-approved hash.
 
@@ -110,7 +113,7 @@ Run on `<host>` in `<stack-dir>`. Each step has an expected result and a rollbac
    curl -s "http://localhost:<http-port>/api.php?action=query&meta=userinfo&uiprop=rights&format=json"
    ```
 
-   Expected: valid JSON; the anonymous rights list contains `read`; it contains neither `edit` nor `createaccount`. The production settings set both to false for `*` (`stack/mediawiki/LocalSettings.prod.php`, "Containment"). Invalid JSON, a missing `read`, or either forbidden right present is a failure.
+   Expected: valid JSON; the anonymous rights list contains `read`; it contains neither `edit` nor `createaccount`. The production settings set both to false for `*` (`stack/mediawiki/LocalSettings.prod.php`, "Containment"). Invalid JSON, a missing `read`, or either forbidden right present is a failure. The `read` check relies on the MediaWiki default of anonymous read, because the production settings do not set it.
 
    b. Refusal proof. An anonymous token request alone proves nothing about edit. Attempt an anonymous edit and expect a permission error:
 
