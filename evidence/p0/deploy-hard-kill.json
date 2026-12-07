@@ -1,0 +1,165 @@
+{
+  "check": "deploy-hard-kill",
+  "check_commit": "85eeff23e0e38cfe2a5c69533352354efabc975a",
+  "notes": "prototype; does not satisfy gate 6. WB-19b1 scoped Watchtower drill on the throwaway stack, loopback only. human_noticed=yes D6 hard-kill recovery: (a) old web killed in the pre-update hold, (b) new web killed in post-update. a: pass exit code 0; run=b3b060611f27da02; deploy-run=b3b060611f27da02; deploy-mode after kill='deploy 20261206T233426Z run=b3b060611f27da02\\n'; partial checkpoints=[]; killed container at kill=status=running exit=0 policy=no restarts=0 started=2026-12-06T23:34:27.329697767Z finished=2026-12-06T23:34:26.643500756Z; after pass=status=running exit=0 policy=no restarts=0 started=2026-12-06T23:34:27.329697767Z finished=2026-12-06T23:34:26.643500756Z; digest=sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b41798a5; pass lines naming it=['time=2026-12-06T23:34:24Z level=debug msg=\"Inspecting container\" container_id=ea55b5e0b43b2e9d479db96c3705ccdb3be089e7ac15d7631cfd337167980c47 include_restarting=true include_stopped=false', 'time=2026-12-06T23:34:24Z level=debug msg=\"Retrieved container and image info\" container_id=ea55b5e0b43b2e9d479db96c3705ccdb3be089e7ac15d7631cfd337167980c47 image=sha256:1686bd2128209d8f5f37f3c4b654e1', 'time=2026-12-06T23:34:24Z level=debug msg=\"Created new container instance\" container=cimwiki-sgw-wiki-wb19b-web-1 id=ea55b5e0b43b image=sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b', 'time=2026-12-06T23:34:24Z level=debug msg=\"Retrieved scope\" container=cimwiki-sgw-wiki-wb19b-web-1 include_restarting=true include_stopped=false label=com.centurylinklabs.watchtower.scope value=cimwik', 'time=2026-12-06T23:34:24Z level=debug msg=\"Container matched scope\" container=cimwiki-sgw-wiki-wb19b-web-1 container_scope=cimwiki scope=cimwiki', 'time=2026-12-06T23:34:24Z level=debug msg=\"Retrieved enable status\" container=cimwiki-sgw-wiki-wb19b-web-1 include_restarting=true include_stopped=false label=com.centurylinklabs.watchtower.enable val']. Human steps (runbook line for a hard-killed pre-update hold): check deploy-mode and deploy-run; when no post-update lock is held, run docker compose up -d web; clear deploy-mode by hand only after health passes; remove a *.partial checkpoint only after confirming no pre-update is running. After restart: /tmp cimwiki files=['cimwiki-post-update.lock']. b: pass exit code 0; run=f001af6342318d13; deploy-run=f001af6342318d13.",
+  "observations": [
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "a: promote v2 exits 0",
+      "ok": true
+    },
+    {
+      "actual": "sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b41798a5",
+      "expected": "sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b41798a5",
+      "name": "a: the old web runs v1's digest before the pass",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "a: pre-update hold reached (deploy-mode and deploy-run carry one id)",
+      "ok": true
+    },
+    {
+      "actual": "False",
+      "expected": "True",
+      "name": "a: the killed old web is no longer running",
+      "ok": false
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "a: deploy-mode is left set by the kill with the same run id",
+      "ok": true
+    },
+    {
+      "actual": "sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b41798a5",
+      "expected": "sha256:1686bd2128209d8f5f37f3c4b654e18f11f4f6c7d996eeefa5d2d9e6b41798a5",
+      "name": "a: the killed container still runs v1's digest (no swap happened)",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "a: compose up -d web exits 0",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "a: web recovers and answers health after the restart",
+      "ok": true
+    },
+    {
+      "actual": "None",
+      "expected": "None",
+      "name": "a: deploy-mode is cleared once health passes",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "a: deploy.log has the restart line for this run id",
+      "ok": true
+    },
+    {
+      "actual": "sha256:8eea58440611f19d11b06b910de7f8f7fdaa4b47292af6fcb441a15d87ff2c35",
+      "expected": "sha256:8eea58440611f19d11b06b910de7f8f7fdaa4b47292af6fcb441a15d87ff2c35",
+      "name": "a: web runs the image :live names after recovery (v2 after promote)",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "b: promote v2 exits 0",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "b: pre-update wrote its checkpoint before the hold",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "b: the new web runs v2's digest with post-update holding the lock",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "b: deploy-mode carries a run id before the kill",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "b: deploy-mode is still set after the kill with the same run id",
+      "ok": true
+    },
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "b: compose up -d web exits 0",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "b: deploy-mode is still set right after the restart (before health passes)",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "b: web recovers and answers health after the restart",
+      "ok": true
+    },
+    {
+      "actual": "None",
+      "expected": "None",
+      "name": "b: deploy-mode is cleared once health passes",
+      "ok": true
+    },
+    {
+      "actual": "f001af6342318d13",
+      "expected": "f001af6342318d13",
+      "name": "b: deploy-run still holds the flag's run id",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "b: deploy.log has the entrypoint restart line for this run id",
+      "ok": true
+    },
+    {
+      "actual": "sha256:8eea58440611f19d11b06b910de7f8f7fdaa4b47292af6fcb441a15d87ff2c35",
+      "expected": "sha256:8eea58440611f19d11b06b910de7f8f7fdaa4b47292af6fcb441a15d87ff2c35",
+      "name": "b: web runs v2's digest after recovery",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T23:35:29Z",
+  "result": "fail",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:572fec7ab76085fa64ef4ebc59d335dbbfa420d142174c8217a0ed8063c76c21",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb19b:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": []
+  },
+  "tier": "p0"
+}

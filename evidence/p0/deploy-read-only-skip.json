@@ -1,0 +1,69 @@
+{
+  "check": "deploy-read-only-skip",
+  "check_commit": "eabcda8543fd6ebb10bc15af181dedae912b87c1",
+  "notes": "prototype; does not satisfy gate 6. WB-19b1 scoped Watchtower drill on the throwaway stack, loopback only. human_noticed=no D5 read-only skip: read-only set, promote v2, one pass; then read-only cleared and one pass. Skip pass exit code 0. Clear pass exit code 0.",
+  "observations": [
+    {
+      "actual": "0",
+      "expected": "0",
+      "name": "promote v2 exits 0",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "Watchtower logged the exit 75 skip",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "the pre-update hook logged the read-only skip",
+      "ok": true
+    },
+    {
+      "actual": "sha256:1c28482f235e235c86990b5714f0dd6a2de72fb6b73cbb76e4d5384ff4205dc1",
+      "expected": "sha256:1c28482f235e235c86990b5714f0dd6a2de72fb6b73cbb76e4d5384ff4205dc1",
+      "name": "web still runs v1's digest (update skipped)",
+      "ok": true
+    },
+    {
+      "actual": "True",
+      "expected": "True",
+      "name": "read-only is still set after the pass",
+      "ok": true
+    },
+    {
+      "actual": "None",
+      "expected": "None",
+      "name": "deploy-mode is absent",
+      "ok": true
+    },
+    {
+      "actual": "sha256:45b8609cf9462b75ddab4360ab80bdf7037d53de83ea84f4bdbf1e19398e48ab",
+      "expected": "sha256:45b8609cf9462b75ddab4360ab80bdf7037d53de83ea84f4bdbf1e19398e48ab",
+      "name": "web runs v2's digest after read-only is cleared and one pass runs",
+      "ok": true
+    }
+  ],
+  "prototype": true,
+  "ran_at": "2026-12-06T23:05:48Z",
+  "result": "pass",
+  "schema": "cimwiki-evidence/1",
+  "stack": {
+    "config_hash": "sha256:572fec7ab76085fa64ef4ebc59d335dbbfa420d142174c8217a0ed8063c76c21",
+    "database": "mariadb:11.4",
+    "extensions": {
+      "Bucket": "020ae1e113a3e5723d4feed2c4c3df7c4c975bf6",
+      "Moderation": "181170eb4bd874f7c471ad6cf06f189676429ea5"
+    },
+    "images": {
+      "mediawiki": "mediawiki:1.47@sha256:88b61b3a523c170d60fd8770c632da393bf00d959c9fc4fb52ebf53bd8aaa115",
+      "nginx": "nginx:1.27-alpine",
+      "web": "cimwiki-web-cimwiki-sgw-wiki-wb19b:local"
+    },
+    "mediawiki": "1.47.0",
+    "overlays": []
+  },
+  "tier": "p0"
+}
