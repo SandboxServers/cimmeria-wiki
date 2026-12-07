@@ -18,7 +18,15 @@ PIN = re.compile(r"^[0-9a-f]{40}$")
 # Deliberately scans the raw text, comments included, not the parsed tree: a
 # secret named in a comment is still a leak risk and should be reviewed.
 SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
-ALLOWED_SECRETS = {"GITHUB_TOKEN"}
+# Indexing (secrets['NAME'], secrets[expr]) hides the name from SECRET, so it is refused outright.
+SECRET_INDEX = re.compile(r"(?<![\w.])secrets\s*\[")
+# GITHUB_TOKEN is allowed in every workflow. The uptime alert webhook is allowed only in uptime.yml,
+# and only while that workflow's triggers are exactly schedule and/or workflow_dispatch.
+UPTIME_WORKFLOW = "uptime.yml"
+UPTIME_SECRET = "UPTIME_ALERT_WEBHOOK"
+UPTIME_TRIGGERS = {"schedule", "workflow_dispatch"}
+# actions: read (Actions API access) is granted only to uptime.yml, for the previous run's conclusion.
+ACTIONS_READ_WORKFLOWS = {UPTIME_WORKFLOW}
 # WB-19a: the local-only waiver (release.ps1 promote -LocalOnly, check_promote --local-only) is for local
 # drills and contract tests only. It must never appear in a workflow, so a CI promote cannot skip the pinned rule.
 # Case-insensitive, and an abbreviation counts: -Local, -LocalO, -localonly, --local (a prefix of --local-only).
@@ -61,6 +69,20 @@ def _grants(permissions, scope):
     return isinstance(permissions, dict) and permissions.get(scope) == "write"
 
 
+def _actions_access(permissions):
+    """True when a permissions block gives any Actions API access."""
+    if permissions in ("read-all", "write-all"):
+        return True
+    return isinstance(permissions, dict) and permissions.get("actions") in ("read", "write")
+
+
+def _secret_allowed(name, triggers, secret):
+    if secret == "GITHUB_TOKEN":
+        return True
+    return (name == UPTIME_WORKFLOW and secret == UPTIME_SECRET
+            and bool(triggers) and set(triggers) <= UPTIME_TRIGGERS)
+
+
 def _jobs(data):
     """Yield (job name, job mapping) for every job in a parsed workflow."""
     jobs = data.get("jobs")
@@ -100,6 +122,8 @@ def _statements(text: str, pattern: re.Pattern) -> list[str]:
 def _check_permissions(name: str, data: dict) -> list[str]:
     found = []
     for where, granted in _grant_scopes(data):
+        if _actions_access(granted) and name not in ACTIONS_READ_WORKFLOWS:
+            found.append(f"{name}: {where} grants Actions access, only {UPTIME_WORKFLOW} may")
         if _grants(granted, "id-token"):
             if name != "release.yml":
                 found.append(f"{name}: id-token: write is only allowed in release.yml")
@@ -162,8 +186,10 @@ def _check_file(path: Path) -> list[str]:
                 found.append(f"{name}: docker buildx imagetools create lacks --prefer-index=false")
 
     for secret in SECRET.findall(text):
-        if secret not in ALLOWED_SECRETS:
-            found.append(f"{name}: references secrets.{secret}, only GITHUB_TOKEN is allowed")
+        if not _secret_allowed(name, triggers, secret):
+            found.append(f"{name}: references secrets.{secret}, which this workflow may not use")
+    if SECRET_INDEX.search(text):
+        found.append(f"{name}: indexes secrets[...], name each secret as secrets.NAME instead")
     if LOCAL_ONLY.search(text):
         found.append(f"{name}: contains --local-only or -LocalOnly, which are for local drills only")
     return found

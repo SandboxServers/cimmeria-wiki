@@ -11,6 +11,30 @@ sys.path.insert(0, str(ROOT / "tools" / "ci"))
 
 from check_workflows import LOCAL_ONLY, problems  # noqa: E402
 
+# Minimal uptime-shaped workflow: schedule and manual triggers, the webhook secret, actions: read.
+UPTIME_FIXTURE = """name: uptime
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Alert
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOOK: ${{ secrets.UPTIME_ALERT_WEBHOOK }}
+        run: echo probe
+"""
+
 
 class WorkflowPolicy(unittest.TestCase):
     def mutate(self, name, old, new):
@@ -72,6 +96,54 @@ class WorkflowPolicy(unittest.TestCase):
         found = self.mutate("image.yml", "on:\n  workflow_dispatch:\n",
                             "on:\n  workflow_dispatch:\n  push:\n")
         self.assertEqual(len(found), 1, found)
+
+    # LR-26: uptime.yml alone may name UPTIME_ALERT_WEBHOOK (only on schedule or manual runs)
+    # and alone may hold actions: read. Every other workflow keeps the old rules.
+
+    def fixture_problems(self, text, name="uptime.yml"):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary)
+            (target / name).write_text(text, encoding="utf-8")
+            return problems(target)
+
+    def test_uptime_workflow_with_webhook_and_actions_read_passes(self):
+        self.assertEqual(self.fixture_problems(UPTIME_FIXTURE), [])
+
+    def test_uptime_webhook_in_another_workflow_is_rejected(self):
+        found = self.mutate("ci.yml", "        run: python -m pip install -r requirements-dev.txt",
+                            "        env:\n          HOOK: ${{ secrets.UPTIME_ALERT_WEBHOOK }}\n"
+                            "        run: python -m pip install -r requirements-dev.txt")
+        self.assertEqual(found, [
+            "ci.yml: references secrets.UPTIME_ALERT_WEBHOOK, which this workflow may not use"])
+
+    def test_uptime_webhook_with_pull_request_trigger_is_rejected(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace("on:\n", "on:\n  pull_request:\n", 1))
+        self.assertEqual(found, [
+            "uptime.yml: references secrets.UPTIME_ALERT_WEBHOOK, which this workflow may not use"])
+
+    def test_uptime_webhook_with_push_trigger_is_rejected(self):
+        found = self.fixture_problems(UPTIME_FIXTURE.replace("on:\n", "on:\n  push:\n", 1))
+        self.assertEqual(found, [
+            "uptime.yml: references secrets.UPTIME_ALERT_WEBHOOK, which this workflow may not use"])
+
+    def test_actions_read_in_another_workflow_is_rejected(self):
+        found = self.mutate("ci.yml", "      contents: read\n    runs-on: ubuntu-latest",
+                            "      contents: read\n      actions: read\n    runs-on: ubuntu-latest")
+        self.assertEqual(found, [
+            "ci.yml: job test grants Actions access, only uptime.yml may"])
+
+    def test_secret_indexing_is_rejected_in_uptime(self):
+        text = UPTIME_FIXTURE.replace(
+            "${{ secrets.UPTIME_ALERT_WEBHOOK }}", "${{ secrets['UPTIME_ALERT_WEBHOOK'] }}")
+        self.assertEqual(self.fixture_problems(text), [
+            "uptime.yml: indexes secrets[...], name each secret as secrets.NAME instead"])
+
+    def test_secret_indexing_is_rejected_in_another_workflow(self):
+        found = self.mutate("ci.yml", "        run: python -m pip install -r requirements-dev.txt",
+                            "        env:\n          X: ${{ secrets[format('GITHUB_%s', 'TOKEN')] }}\n"
+                            "        run: python -m pip install -r requirements-dev.txt")
+        self.assertEqual(found, [
+            "ci.yml: indexes secrets[...], name each secret as secrets.NAME instead"])
 
     # WB-19a: the local-only waiver flags are never allowed in a workflow file.
 
