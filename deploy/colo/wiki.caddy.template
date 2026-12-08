@@ -6,9 +6,15 @@
 # The owner confirms the apply steps. See deploy/colo/README.md, section "Public proxy site block".
 
 <domain> {
-	# Client-supplied copies of the headers the wiki reads are removed first. They are set again below.
+	# Client-supplied copies of the forwarding headers are removed first, before any handler runs.
+	# Caddy then sets X-Forwarded-For from the TCP peer, and X-Forwarded-Proto is set below.
 	request_header -X-Forwarded-For
 	request_header -X-Forwarded-Proto
+	request_header -X-Real-IP
+	request_header -Forwarded
+	request_header -X-Forwarded-Host
+	request_header -X-Forwarded-Port
+	request_header -X-Forwarded-Server
 
 	# Uploads are images only. Larger bodies are refused here, before they reach the wiki.
 	request_body {
@@ -24,16 +30,29 @@
 	}
 
 	# Installer and maintenance paths never reach the wiki. The installer is hidden with 404.
+	# Dotfiles (any path segment that starts with a dot, except /.well-known/*) and LocalSettings files get 403.
 	@installer path /mw-config /mw-config/*
 	@maintenance path /maintenance /maintenance/* /includes/* /languages/* /vendor/* /cache/* /.git /.git/* /.env
+	@dotfiles {
+		path_regexp dotfiles (^|/)\.
+		not path /.well-known/*
+	}
+	@localsettings path_regexp localsettings (^|/)LocalSettings
 
 	# Only /images/ goes to the files container. Every other path goes to the web container.
 	@images path /images/*
 
 	# Pretty URLs: a path that is not a MediaWiki entry point is rewritten to index.php with the title.
-	@article {
-		path_regexp article ^/(.+)$
+	# Two matchers, so that the "&" before the query string is added only when there is a query string.
+	@article_q {
+		path_regexp article_q ^/(.+)$
 		not path /index.php /api.php /load.php /rest.php /opensearch_desc.php /resources/* /skins/* /extensions/* /images/* /robots.txt /favicon.ico
+		expression {query} != ""
+	}
+	@article_p {
+		path_regexp article_p ^/(.+)$
+		not path /index.php /api.php /load.php /rest.php /opensearch_desc.php /resources/* /skins/* /extensions/* /images/* /robots.txt /favicon.ico
+		expression {query} == ""
 	}
 
 	handle @installer {
@@ -44,11 +63,19 @@
 		respond 403
 	}
 
+	handle @dotfiles {
+		respond 403
+	}
+
+	handle @localsettings {
+		respond 403
+	}
+
 	handle @images {
 		reverse_proxy localhost:<files-port> {
-			# The real client address is set from the TCP peer. The wiki trusts only this hop (see the README).
-			header_up X-Forwarded-For {remote_host}
+			# Caddy sets X-Forwarded-For from the TCP peer. The wiki trusts only this hop (see the README).
 			header_up X-Forwarded-Proto https
+			header_up -X-Real-IP
 			transport http {
 				dial_timeout 5s
 				response_header_timeout 60s
@@ -59,11 +86,12 @@
 	}
 
 	handle {
-		rewrite @article /index.php?title={re.article.1}&{query}
+		rewrite @article_q /index.php?title={re.article_q.1}&{query}
+		rewrite @article_p /index.php?title={re.article_p.1}
 		reverse_proxy localhost:<web-port> {
-			# The real client address is set from the TCP peer. The wiki trusts only this hop (see the README).
-			header_up X-Forwarded-For {remote_host}
+			# Caddy sets X-Forwarded-For from the TCP peer. The wiki trusts only this hop (see the README).
 			header_up X-Forwarded-Proto https
+			header_up -X-Real-IP
 			transport http {
 				dial_timeout 5s
 				response_header_timeout 120s
