@@ -84,6 +84,52 @@ All four services write logs with the Docker json-file driver, capped at 10 MB p
 
 A failed pre-update or post-update leaves `deploy-mode` in place and writes one line to `state/logs/deploy.log`. Watchtower logs an error, and the notification URL receives it. Nothing rolls back by itself. A pre-update that exits with status 75 under `read-only` skips the update for that poll, and nothing is written.
 
+## Public proxy site block
+
+`deploy/colo/wiki.caddy.template` is the Caddy site block for the public proxy, `board-proxy`. It is a template. Nothing in this repository applies it, and agents never run the steps in this section.
+
+Three placeholders are filled in on the proxy host. The filled file is never committed.
+
+- `<domain>`: the public host name of the wiki, the host part of the `https://` URL in `CIMWIKI_SERVER`.
+- `<web-port>`: the loopback port of the web container, the value of `CIMWIKI_HTTP_PORT`.
+- `<files-port>`: the loopback port of the files container, the value of `CIMWIKI_FILES_PORT`.
+
+What the block does:
+
+- Client-supplied copies of `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Real-IP`, `Forwarded`, `X-Forwarded-Host`, `X-Forwarded-Port` and `X-Forwarded-Server` are removed first, at site level, before any handler runs. The proxy then sets `X-Forwarded-For` from the TCP peer (the real client) and `X-Forwarded-Proto` to `https`. `X-Real-IP` is removed from every upstream request as well. The template sets no explicit `X-Forwarded-For`: Caddy's reverse proxy adds the TCP peer by itself, and `caddy adapt` warns that an explicit `header_up X-Forwarded-For` is unnecessary. The site-level strip is what stops a client value from passing, so it must stay. `X-Forwarded-For` is the header MediaWiki reads for the client address. The wiki honours it only from a proxy it is configured to trust (see the open question below).
+- Caddy's `trusted_proxies` must stay unset, in the global options and in the site block. The template relies on the strip above, not on trust. A trusted range would let Caddy treat a client-supplied header as real.
+- `/images/` goes to the files port. Every other path goes to the web port. A path that is not a MediaWiki entry point is rewritten to `index.php` with the title, as `LocalSettings.prod.php` expects. The query string is kept, and the `&` before it is added only when there is a query string. Titles with `%26`, `%3F` and `%23` keep their escapes. This was checked with `caddy adapt` and a loopback echo listener in a network-less Caddy 2 container, not on the live proxy.
+- `/mw-config` (the installer) returns 404. `/maintenance`, `/includes`, `/languages`, `/vendor`, `/cache`, `/.git` and `/.env` return 403. Any other dotfile, meaning any path segment that starts with a dot, returns 403, except `/.well-known/*`, which is still passed on. Paths that start with `LocalSettings` (the settings files, at any depth) return 403. That rule also refuses an article whose title starts with `LocalSettings`, so do not name such a page. There is no /install path in this stack: the MediaWiki installer is `/mw-config`, and that is the path blocked here. The installer is blocked here as well as in the image, because a missing settings mount would otherwise expose it.
+- Request bodies over 10 MB are refused before they reach the wiki. The 10 MB cap is meant for uploads, which are images only, but it applies to every request body. It must not be larger than `$wgMaxUploadSize`. `stack/mediawiki/LocalSettings.prod.php` does not set `$wgMaxUploadSize`, so the MediaWiki core default applies. The core default is not checked in this repository, so the owner confirms the value in the image. The proxy cap is the tighter limit when that default is larger than 10 MB. The owner may change the cap, but not above `$wgMaxUploadSize`.
+- Transport timeouts: 5 s to connect, and 60 s (files) or 120 s (web) for the response, read and write.
+- Headers: HSTS with a one-year max-age, without includeSubDomains or preload (the owner decides those), `X-Content-Type-Options nosniff`, `Referrer-Policy strict-origin-when-cross-origin`, and the Server header removed. Content-Security-Policy, X-Frame-Options, Permissions-Policy and the PHP version header belong to LR-17 and are not set here.
+
+Owner apply and rollback commands (for the owner to confirm; nothing applied by agents). The placeholders are `<config-path>`, the main Caddyfile that imports the site file, `<site-file>`, the filled site block, and `<yyyymmdd>`, the date of the backup. Nothing here is run by an agent.
+
+1. Fill in the three placeholders on the proxy host, and keep the filled file out of the repository.
+2. Back up the current files first: `cp <config-path> <config-path>.bak-<yyyymmdd>` and `cp <site-file> <site-file>.bak-<yyyymmdd>`. Keep the backups until the apply is confirmed.
+3. Validate the new config: `caddy validate --config <config-path>`. Expected: exit status 0 and the line `Valid configuration`. Any other output stops the apply.
+4. Apply it: `caddy reload --config <config-path>`. Expected: exit status 0. Caddy may print a reload log line.
+5. Smoke-check through the public https site: `/mw-config/` returns 404, `/maintenance/` returns 403, `/.env` and `/LocalSettings.php` return 403, an article path renders, a file under `/images/` is served. Check the rewrite on an article title with a special character too. The client address check is LR-04 gate 2a.
+
+Rollback, for the owner to confirm (nothing applied by agents): restore the previous Caddyfile backup, then reload.
+
+1. Restore the backups: `cp <config-path>.bak-<yyyymmdd> <config-path>` and `cp <site-file>.bak-<yyyymmdd> <site-file>`.
+2. Validate the restored config: `caddy validate --config <config-path>`. Expected: exit status 0 and `Valid configuration`.
+3. Reload: `caddy reload --config <config-path>`. Expected: exit status 0.
+
+## Open question: real client address (LR-16)
+
+Not decided here. `stack/mediawiki/LocalSettings.prod.php` has an empty include point for the client address, and it sets no trusted proxy. MediaWiki therefore takes the TCP peer as the client. Every visitor arrives from the same docker gateway address of the public network, so an IP block would hit every user at once, and a second address would not be able to edit either. Until the wiring lands, the template's `X-Forwarded-For` is ignored by the wiki. A spoofed `X-Forwarded-For` is also ignored, so the state is safe but wrong for blocks.
+
+The safe wiring needs three things, and LR-16 does not make them:
+
+- A settings name that carries the proxy hop address. The value comes from the host `.env` and is never committed. The name must be added to `compose.yaml` and `env.example`, which are outside this packet.
+- `$wgCdnServersNoPurge` set to that single address. A wider range, such as a private network, would also trust other containers on the same network, so the owner must rule on that trade-off. `$wgUsePrivateIPs` stays false.
+- A check on the host that the address is the one the public network actually uses.
+
+The prod file is unchanged by LR-16, and its containment block is unchanged. The owner decides the trust scope. The LR-04 gate 2a spoof test and gate 2b block test prove the result.
+
 ## Operator steps
 
 These steps are for the owner or a human operator. Agents never run them.
