@@ -32,8 +32,8 @@ CLIENT_HEADERS = (
     "X-Forwarded-Server",
 )
 ARTICLE_EXCLUDED = (
-    "/index.php /api.php /load.php /rest.php /opensearch_desc.php /resources/* /skins/* "
-    "/extensions/* /images/* /robots.txt /favicon.ico"
+    "/index.php /api.php /api.php/* /load.php /rest.php /rest.php/* /opensearch_desc.php "
+    "/resources/* /skins/* /extensions/* /images/* /robots.txt /favicon.ico"
 )
 
 
@@ -72,6 +72,7 @@ def _ip_literals(text: str) -> list[str]:
 class ColoCaddyTemplateTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        cls.raw = TEMPLATE.read_bytes()
         cls.text = TEMPLATE.read_text(encoding="utf-8")
         cls.code = _code_lines(cls.text)
         cls.lines = _depth_map(cls.text)
@@ -210,9 +211,18 @@ class ColoCaddyTemplateTest(unittest.TestCase):
         self.assertIn("rewrite @article_p /index.php?title={re.article_p.1}\n", self.text)
         self.assertNotIn("title={re.article.1}&{query}", self.text)
 
+    def test_t7_rest_and_api_path_info_are_excluded_from_both_rewrites(self) -> None:
+        excludes = [line for _n, line in self.code if line.startswith("not path /index.php")]
+        self.assertEqual(len(excludes), 2, "both article matchers carry the exclusion list")
+        for line in excludes:
+            with self.subTest(line=line):
+                tokens = line.split()
+                for form in ("/rest.php", "/rest.php/*", "/api.php", "/api.php/*"):
+                    self.assertIn(form, tokens)
+
     def test_t8_braces_balance_and_file_shape(self) -> None:
         self.assertEqual(self.text.count("{") - self.text.count("}"), 0)
-        self.assertNotIn("\r", self.text)
+        self.assertNotIn(b"\r", self.raw)
         self.assertTrue(self.text.endswith("}\n"))
         self.assertLess(len(self.text.splitlines()), 700)
 

@@ -46,12 +46,12 @@
 	# Two matchers, so that the "&" before the query string is added only when there is a query string.
 	@article_q {
 		path_regexp article_q ^/(.+)$
-		not path /index.php /api.php /load.php /rest.php /opensearch_desc.php /resources/* /skins/* /extensions/* /images/* /robots.txt /favicon.ico
+		not path /index.php /api.php /api.php/* /load.php /rest.php /rest.php/* /opensearch_desc.php /resources/* /skins/* /extensions/* /images/* /robots.txt /favicon.ico
 		expression {query} != ""
 	}
 	@article_p {
 		path_regexp article_p ^/(.+)$
-		not path /index.php /api.php /load.php /rest.php /opensearch_desc.php /resources/* /skins/* /extensions/* /images/* /robots.txt /favicon.ico
+		not path /index.php /api.php /api.php/* /load.php /rest.php /rest.php/* /opensearch_desc.php /resources/* /skins/* /extensions/* /images/* /robots.txt /favicon.ico
 		expression {query} == ""
 	}
 
