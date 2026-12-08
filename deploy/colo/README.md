@@ -84,6 +84,43 @@ All four services write logs with the Docker json-file driver, capped at 10 MB p
 
 A failed pre-update or post-update leaves `deploy-mode` in place and writes one line to `state/logs/deploy.log`. Watchtower logs an error, and the notification URL receives it. Nothing rolls back by itself. A pre-update that exits with status 75 under `read-only` skips the update for that poll, and nothing is written.
 
+## Public proxy site block
+
+`deploy/colo/wiki.caddy.template` is the Caddy site block for the public proxy, `board-proxy`. It is a template. Nothing in this repository applies it, and agents never run the steps in this section.
+
+Three placeholders are filled in on the proxy host. The filled file is never committed.
+
+- `<domain>`: the public host name of the wiki, the host part of the `https://` URL in `CIMWIKI_SERVER`.
+- `<web-port>`: the loopback port of the web container, the value of `CIMWIKI_HTTP_PORT`.
+- `<files-port>`: the loopback port of the files container, the value of `CIMWIKI_FILES_PORT`.
+
+What the block does:
+
+- Client-supplied `X-Forwarded-For` and `X-Forwarded-Proto` headers are removed first. The proxy then sets `X-Forwarded-For` from the TCP peer (the real client) and `X-Forwarded-Proto` to `https`. `X-Forwarded-For` is the header MediaWiki reads for the client address. The wiki honours it only from a proxy it is configured to trust (see the open question below).
+- `/images/` goes to the files port. Every other path goes to the web port. A path that is not a MediaWiki entry point is rewritten to `index.php` with the title, as `LocalSettings.prod.php` expects.
+- `/mw-config` (the installer) returns 404. `/maintenance`, `/includes`, `/languages`, `/vendor`, `/cache`, `/.git` and `/.env` return 403. The installer is blocked here as well as in the image, because a missing settings mount would otherwise expose it.
+- Request bodies over 10 MB are refused before they reach the wiki. Uploads are images only, so this cap is generous. The owner may change it.
+- Transport timeouts: 5 s to connect, and 60 s (files) or 120 s (web) for the response, read and write.
+- Headers: HSTS with a one-year max-age, without includeSubDomains or preload (the owner decides those), `X-Content-Type-Options nosniff`, `Referrer-Policy strict-origin-when-cross-origin`, and the Server header removed. Content-Security-Policy, X-Frame-Options, Permissions-Policy and the PHP version header belong to LR-17 and are not set here.
+
+Owner apply steps. The exact commands are to be confirmed by the owner. Nothing here is run by an agent.
+
+1. Fill in the three placeholders on the proxy host, and keep the filled file out of the repository.
+2. Check the result with the Caddy binary on the proxy host, against the main Caddyfile that imports it. The command and the config path are to be confirmed by the owner.
+3. Reload the proxy with the owner's usual Caddy reload step. The command is to be confirmed by the owner.
+4. Smoke-check through the public https site: `/mw-config/` returns 404, `/maintenance/` returns 403, an article path renders, and a file under `/images/` is served. Check the rewrite on an article title with a special character too. The client address check is LR-04 gate 2a.
+
+## Open question: real client address (LR-16)
+
+Not decided here. `stack/mediawiki/LocalSettings.prod.php` has an empty include point for the client address, and it sets no trusted proxy. MediaWiki therefore takes the TCP peer as the client. Every visitor arrives from the same docker gateway address of the public network, so an IP block would hit every user at once, and a second address would not be able to edit either. Until the wiring lands, the template's `X-Forwarded-For` is ignored by the wiki. A spoofed `X-Forwarded-For` is also ignored, so the state is safe but wrong for blocks.
+
+The safe wiring needs three things, and LR-16 does not make them:
+
+- A settings name that carries the proxy hop address. The value comes from the host `.env` and is never committed. The name must be added to `compose.yaml` and `env.example`, which are outside this packet.
+- `$wgCdnServersNoPurge` set to that single address. A wider range, such as a private network, would also trust other containers on the same network, so the owner must rule on that trade-off. `$wgUsePrivateIPs` stays false.
+- A check on the host that the address is the one the public network actually uses.
+
+The prod file is unchanged by LR-16, and its containment block is unchanged. The owner decides the trust scope. The LR-04 gate 2a spoof test and gate 2b block test prove the result.
 ## Operator steps
 
 These steps are for the owner or a human operator. Agents never run them.

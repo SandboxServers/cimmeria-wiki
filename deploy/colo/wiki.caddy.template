@@ -1,0 +1,75 @@
+# Caddy site block for the public proxy (board-proxy). TEMPLATE ONLY: nothing in this repository applies it.
+# Placeholders, filled in on the proxy host out of band (never committed):
+#   <domain>       the public host name of the wiki (the https:// host in CIMWIKI_SERVER)
+#   <web-port>     loopback port of the web container (CIMWIKI_HTTP_PORT)
+#   <files-port>   loopback port of the files container (CIMWIKI_FILES_PORT)
+# The owner confirms the apply steps. See deploy/colo/README.md, section "Public proxy site block".
+
+<domain> {
+	# Client-supplied copies of the headers the wiki reads are removed first. They are set again below.
+	request_header -X-Forwarded-For
+	request_header -X-Forwarded-Proto
+
+	# Uploads are images only. Larger bodies are refused here, before they reach the wiki.
+	request_body {
+		max_size 10MB
+	}
+
+	# HTTPS only. Caddy redirects plain HTTP to this site. HSTS tells browsers to stay on HTTPS.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Installer and maintenance paths never reach the wiki. The installer is hidden with 404.
+	@installer path /mw-config /mw-config/*
+	@maintenance path /maintenance /maintenance/* /includes/* /languages/* /vendor/* /cache/* /.git /.git/* /.env
+
+	# Only /images/ goes to the files container. Every other path goes to the web container.
+	@images path /images/*
+
+	# Pretty URLs: a path that is not a MediaWiki entry point is rewritten to index.php with the title.
+	@article {
+		path_regexp article ^/(.+)$
+		not path /index.php /api.php /load.php /rest.php /opensearch_desc.php /resources/* /skins/* /extensions/* /images/* /robots.txt /favicon.ico
+	}
+
+	handle @installer {
+		respond 404
+	}
+
+	handle @maintenance {
+		respond 403
+	}
+
+	handle @images {
+		reverse_proxy localhost:<files-port> {
+			# The real client address is set from the TCP peer. The wiki trusts only this hop (see the README).
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto https
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 60s
+				read_timeout 60s
+				write_timeout 60s
+			}
+		}
+	}
+
+	handle {
+		rewrite @article /index.php?title={re.article.1}&{query}
+		reverse_proxy localhost:<web-port> {
+			# The real client address is set from the TCP peer. The wiki trusts only this hop (see the README).
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto https
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 120s
+				read_timeout 120s
+				write_timeout 120s
+			}
+		}
+	}
+}
