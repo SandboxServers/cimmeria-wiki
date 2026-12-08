@@ -17,4 +17,4 @@ RUN test -d /var/www/html/extensions/AbuseFilter \
 
 # Production settings (LR-03). The colo host stub requires this file; secrets come from the environment only.
 # The P0 test stack still mounts its own LocalSettings.php and does not use this file.
-COPY LocalSettings.prod.php /var/www/html/LocalSettings.prod.php
+COPY mediawiki/LocalSettings.prod.php /var/www/html/LocalSettings.prod.php

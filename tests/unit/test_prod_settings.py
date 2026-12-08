@@ -298,7 +298,7 @@ class ProdSettingsStatic(unittest.TestCase):
 
     def test_dockerfile_copies_prod_file_to_image_path(self) -> None:
         text = DOCKERFILE.read_text(encoding="utf-8")
-        self.assertIn("COPY LocalSettings.prod.php /var/www/html/LocalSettings.prod.php", text)
+        self.assertIn("COPY mediawiki/LocalSettings.prod.php /var/www/html/LocalSettings.prod.php", text)
         self.assertNotRegex(text, r"COPY\s+LocalSettings\.php")
 
 
