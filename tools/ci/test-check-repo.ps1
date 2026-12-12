@@ -91,6 +91,18 @@ Invoke-Case 'banned words in docs/other.md are flagged' {
     param($dir)
     Write-Text $dir 'docs/other.md' "# Title`r`n`r`nThe 2009 design tier, not original or retail.`r`n"
 } 1
+Invoke-Case 'banned words in docs/style/sub/x.md are flagged' {
+    param($dir)
+    Write-Text $dir 'docs/style/sub/x.md' "# Title`r`n`r`nThe 2009 design tier, not original or retail.`r`n"
+} 1
+Invoke-Case 'banned words in docs/style/x.md.txt are flagged' {
+    param($dir)
+    Write-Text $dir 'docs/style/x.md.txt' "# Title`r`n`r`nThe 2009 design tier, not original or retail.`r`n"
+} 1
+Invoke-Case 'banned words in docs/style/X.MD are flagged' {
+    param($dir)
+    Write-Text $dir 'docs/style/X.MD' "# Title`r`n`r`nThe 2009 design tier, not original or retail.`r`n"
+} 1
 
 # LR-03b: a literal assigned to a secret-named PHP setting is a problem. getenv() and $_ENV reads,
 # and obvious placeholders, are not. The values are built here so that this file holds none.
