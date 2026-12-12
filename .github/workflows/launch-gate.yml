@@ -1,0 +1,36 @@
+name: launch-gate
+
+# Launch gate (LR-45). Manual only: the operator passes the deployed manifest digest and config
+# hash as inputs. Red unless all 14 evidence/gates/NN.json pass and name exactly those values.
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_digest:
+        description: "Deployed manifest digest (sha256:...)"
+        required: true
+        type: string
+      config_hash:
+        description: "Deployed config hash"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  gate:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Check launch gates
+        env:
+          GATE_MANIFEST_DIGEST: ${{ inputs.manifest_digest }}
+          GATE_CONFIG_HASH: ${{ inputs.config_hash }}
+        run: python tools/ci/check_gates.py
