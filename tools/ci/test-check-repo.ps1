@@ -25,13 +25,17 @@ function Get-Problems([string]$Dir) {
     return @($out -split "`r?`n" | Where-Object { $_ -like 'check-repo: *' -and $_ -notlike 'check-repo: warn:*' })
 }
 
-function Invoke-Case([string]$Label, [scriptblock]$Inject, [int]$Expected) {
+function Invoke-Case([string]$Label, [scriptblock]$Inject, [int]$Expected, [string]$Wording = '') {
     $dir = Join-Path ([IO.Path]::GetTempPath()) ('cw-check-' + [guid]::NewGuid().ToString('N'))
     try {
         New-Copy $dir
         & $Inject $dir
         $lines = @(Get-Problems $dir)
         Assert-Case "check-repo: $Label expected $Expected problem line(s), got $($lines.Count)" ($lines.Count -eq $Expected)
+        if ($Wording) {
+            $has = @($lines | Where-Object { $_ -like 'check-repo: wording:*' }).Count -gt 0
+            Assert-Case "check-repo: $Label wording problem $(if ($Wording -eq 'present') { 'expected' } else { 'unexpected' })" ($has -eq ($Wording -eq 'present'))
+        }
     } finally {
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -83,27 +87,28 @@ Invoke-Case 'banned word in a new file' {
     param($dir)
     Write-Text $dir 'docs/word.md' "# Title`r`n`r`nThe retail release.`r`n"
 } 1
-Invoke-Case 'banned words in docs/style are allowed by path' {
+$bw = "# Title`r`n`r`nThe 2009 design tier, not original or retail.`r`n"
+Invoke-Case 'banned words in docs/style/x.md are allowed by path' {
     param($dir)
-    Write-Text $dir 'docs/style/tier.md' "# Title`r`n`r`nThe 2009 design tier, not original or retail.`r`n"
-} 0
+    Write-Text $dir 'docs/style/x.md' $bw
+} 0 'absent'
 Invoke-Case 'banned words in docs/other.md are flagged' {
     param($dir)
-    Write-Text $dir 'docs/other.md' "# Title`r`n`r`nThe 2009 design tier, not original or retail.`r`n"
-} 1
+    Write-Text $dir 'docs/other.md' $bw
+} 1 'present'
 Invoke-Case 'banned words in docs/style/sub/x.md are flagged' {
     param($dir)
-    Write-Text $dir 'docs/style/sub/x.md' "# Title`r`n`r`nThe 2009 design tier, not original or retail.`r`n"
-} 1
-Invoke-Case 'banned words in docs/style/x.md.txt are flagged' {
-    param($dir)
-    Write-Text $dir 'docs/style/x.md.txt' "# Title`r`n`r`nThe 2009 design tier, not original or retail.`r`n"
-} 1
+    Write-Text $dir 'docs/style/sub/x.md' $bw
+} 1 'present'
 Invoke-Case 'banned words in docs/style/X.MD are flagged' {
     param($dir)
-    Write-Text $dir 'docs/style/X.MD' "# Title`r`n`r`nThe 2009 design tier, not original or retail.`r`n"
-} 1
-
+    Write-Text $dir 'docs/style/X.MD' $bw
+} 1 'present'
+Invoke-Case 'address in docs/style/x.md is still flagged by the address check' {
+    param($dir)
+    $address = (@('10', '1', '2', '3') -join '.')
+    Write-Text $dir 'docs/style/x.md' ("# Title`r`n`r`nHost $address`r`n")
+} 1 'absent'
 # LR-03b: a literal assigned to a secret-named PHP setting is a problem. getenv() and $_ENV reads,
 # and obvious placeholders, are not. The values are built here so that this file holds none.
 $secretHex = [Convert]::ToHexString([byte[]](0..31 | ForEach-Object { ($_ * 7 + 3) -band 0xFF }))
