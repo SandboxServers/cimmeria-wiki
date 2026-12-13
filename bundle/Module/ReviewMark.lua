@@ -2,7 +2,8 @@
 -- Shows whether the current revision of a page carries a review mark.
 -- A mark is the JSON on Review:<page id> (see wikilib/review_mirror.py). It records one
 -- human patrol of one exact revision. It is not a publishing gate and not a fact check.
--- Only the rev_id key is read here. The rev_sha256 key is checked by the mirror, not here.
+-- The rev_id key and, when present, the page_id key are read here. The rev_sha256 key is
+-- checked by the mirror, not here.
 local p = {}
 
 local REVIEWED_LABEL = 'Reviewed'
@@ -13,14 +14,21 @@ local UNREVIEWED_NOTE = 'No human has patrolled this exact revision. '
 	.. 'AI-assisted text is not official canon.'
 
 -- Pure decision. mark is a decoded table or nil; currentRevId is a number or nil.
--- Returns true only when mark.rev_id is a whole number equal to currentRevId.
-function p.isReviewed(mark, currentRevId)
+-- Returns true only when mark.rev_id is a whole number equal to currentRevId and, when the
+-- mark carries page_id, page_id is a whole number equal to currentPageId.
+function p.isReviewed(mark, currentRevId, currentPageId)
 	if type(mark) ~= 'table' or type(currentRevId) ~= 'number' then
 		return false
 	end
 	local rev = mark.rev_id
 	if type(rev) ~= 'number' or rev % 1 ~= 0 then
 		return false
+	end
+	local pid = mark.page_id
+	if pid ~= nil then
+		if type(pid) ~= 'number' or pid % 1 ~= 0 or pid ~= currentPageId then
+			return false
+		end
 	end
 	return rev == currentRevId
 end
@@ -61,7 +69,7 @@ function p.main(frame)
 	if title and title.id and title.id > 0 then
 		local markTitle = mw.title.makeTitle('Review', tostring(title.id))
 		local text = markTitle and markTitle:getContent()
-		reviewed = p.isReviewed(p.decode(text), title.latestRevisionId)
+		reviewed = p.isReviewed(p.decode(text), title.latestRevisionId, title.id)
 	end
 	return p.render(reviewed)
 end
