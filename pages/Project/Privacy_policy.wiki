@@ -1,0 +1,30 @@
+'''Privacy policy''' describes what Cimmeria Wiki collects when you read it or sign in to edit it. Cimmeria Wiki is a fan project. It is not affiliated with or endorsed by the rights holders of Stargate Worlds or the Stargate franchise.
+
+Some practices below are planned and not yet in force; each is marked.
+
+== Reading ==
+Anyone can read the wiki without an account. The web server and the software keep technical logs that include the IP address of each request. (planned) The intended policy is to keep log IP addresses for at most 30 days; this is not yet configured.
+
+== Accounts ==
+* Anonymous editing is off. Account creation is currently closed.
+* (planned) Sign-in is designed to be through Discord or GitHub only, with no local passwords.
+* (planned) At sign-in the wiki is designed to check the age of your provider account and whether the provider reports a verified email address. Accounts are expected to be at least 90 days old and to have a verified email at the provider.
+* (planned) The wiki is designed to link your account to the provider's numeric identifier, not to your display name. Your display name may be shown on the wiki as your username.
+* (planned) The wiki's own email feature is intended to be off at launch; this is not yet in force and is not a promise.
+
+== Edits and what is public ==
+Your username, your edits, their timestamps and your edit summaries are public and permanent in the page history. Do not put personal information on a page. (planned) Removing metadata (such as camera and location data) from uploaded images is a design intent and is not yet in force.
+
+== Anti-abuse data ==
+(planned) A small number of administrators may be given a tool to link accounts and IP addresses when fighting abuse, with the data kept for a limited time (90 days is the intended figure). That tool is not yet in use. A self-hosted CAPTCHA question may be shown on edits and account actions.
+
+== AI-assisted pages ==
+Some pages are drafted by AI agents. Their edits carry the tag ''cimwiki-ai'' and appear in recent changes. Agents are not given account or IP data.
+
+== Your requests ==
+To ask about your data, write to the contact on [[Project:Contact]]. Account deletion: [OWNER TO DECIDE: what the wiki can offer, for example renaming an account and removing it from public lists. Page history cannot be erased.]
+
+== Changes ==
+This policy may change. The page history shows every change. [OWNER TO FILL: effective date.]
+
+[[Category:Project pages]]
