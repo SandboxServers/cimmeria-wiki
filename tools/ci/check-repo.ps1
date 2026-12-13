@@ -178,13 +178,15 @@ foreach ($file in $files) {
     elseif ($lineCount -gt 500) { [Console]::Out.WriteLine("check-repo: warn: $file has $lineCount lines (warns above 500)") }
 }
 
-# Banned wording in markdown. The allowlist holds the existing prohibition lines only, as file:line.
+# Banned wording in markdown. The allowlist holds the existing prohibition lines as file:line, plus docs/style/*.md by path
+# (case-sensitive, direct children only; the style guide defines the tier label '2009 design' and must be able to say it).
 $bannedWording = '\b(?:original|retail)\b|\b2009\b'
 $bannedAllowed = @('CLAUDE.md:13', '.claude/agents/fact-checker.md:10', '.claude/agents/page-drafter.md:12')
+$bannedAllowedPath = '^docs/style/[^/]+\.md$'
 foreach ($file in @($files | Where-Object { $_ -like '*.md' })) {
     $lines = [IO.File]::ReadAllLines((Join-Path $root $file))
     for ($index = 0; $index -lt $lines.Count; $index++) {
-        if ($lines[$index] -match $bannedWording -and "${file}:$($index + 1)" -notin $bannedAllowed) {
+        if ($lines[$index] -match $bannedWording -and $file -cnotmatch $bannedAllowedPath -and "${file}:$($index + 1)" -notin $bannedAllowed) {
             $problems.Add("wording: $file line $($index + 1) uses a banned word (original, retail or 2009)")
         }
     }
