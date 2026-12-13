@@ -4,7 +4,7 @@ The house style guide. Every writer, enricher and reviewer reads it; "uncited" a
 
 ## 1. Evidence model
 
-Every factual statement carries one of five tiers: &#50;009 design, client data, RE finding, emulator behaviour, seed data. See [labels.md](labels.md) for exact label text and required citations. Do not merge tiers in one sentence without labels: "In the client data, X is defined; as of 2026-12-05 the emulator does Y."
+Every factual statement carries one of five tiers: 2009 design, client data, RE finding, emulator behaviour, seed data. See [labels.md](labels.md) for exact label text and required citations. Do not merge tiers in one sentence without labels: "In the client data, X is defined; as of 2026-12-05 the emulator does Y."
 
 Facts about the emulator come from the code, the seed export and server state, never from an existing wiki page. The `RE:` namespace is the one exception, and only after it is checked against the code and the binary.
 
@@ -12,10 +12,10 @@ Facts about the emulator come from the code, the seed export and server state, n
 
 - Nothing an agent writes is official canon. Agent-written lore is labelled and kept apart from sourced material.
 - Only a tier 1 source supports a claim about what the game said, intended or made playable.
-- Seed data is never called the game's own data, shipped data, or part of the pre-cancellation design.
+- Seed data is never called the game's own data, shipped data, original data, retail data or 2009 design.
 - Content in the client files is not thereby playable, shipped or canon. Say which of these is meant.
 - Franchise (Stargate) material is labelled as franchise, never as Stargate Worlds design.
-- Lore pages separate what Stargate Worlds sources say, what the franchise says, and any community or agent synthesis.
+- Lore pages separate "In Stargate Worlds (tier 1 sources only)", "In the Stargate franchise" and "Community or agent synthesis".
 
 ## 3. Citation rule
 
@@ -58,8 +58,8 @@ Agent-written pages carry an AI-assisted notice and an edit summary naming the a
 
 ## 9. Page frame
 
-Order: hatnote, status banner, infobox, lead, body, See also, References, navbox, categories. The lead bolds the title once, says what the subject is, then gives its tier. Omit empty sections. Each page shows exactly one page status label ([labels.md](labels.md)).
+Order: hatnote, status banner, infobox, lead, body, See also, References, navbox, categories. The lead bolds the title once, says what the subject is, then gives its tier. Omit empty sections. Each page shows exactly one page status label ([labels.md](labels.md)); the labels are approved under D17 on 2026-12-12, and changes need owner approval.
 
 ## 10. Process
 
-Style changes are proposed in an issue or pull request to this directory and adopted by consensus. Label vocabulary changes need owner approval (D17).
+Style changes are proposed in an issue or pull request to this directory and adopted by consensus. The label vocabulary was approved under D17 on 2026-12-12; changes to it need owner approval.
