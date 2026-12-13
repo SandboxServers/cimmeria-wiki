@@ -1,12 +1,12 @@
 # Legal page drafts (LR-40, Issue #74)
 
-These are drafts. They are not legal advice and have not been reviewed by counsel. They need owner approval before publishing. Nothing here is live.
+These are drafts. They are not legal advice and have not been reviewed by counsel. The owner reviews the text in the pull request before merge; the publisher runner neither checks nor records that review. Nothing here is live.
 
 Files: `Privacy_policy`, `Copyrights`, `Terms_of_use`, `DMCA_notice`, `DMCA_counter-notice`, `Contact`, each as `.wiki` plus a `.json` sidecar (`base_revid` null, empty `sources`, no `expected_sha256`). Target titles are `Project:<Title>` (site name Cimmeria Wiki, meta namespace Project).
 
 ## Publishing
 
-The agent fence includes Project (4) and Help (12) since LR-11, so approved text publishes through the publisher runner (`docs/runbooks/publish-page.md`) after the owner approves it. Footer links for Terms need a `MediaWiki:` message in `bundle/`, not here.
+The agent fence includes Project (4) and Help (12) since LR-11, so the text publishes through the publisher runner (`docs/runbooks/publish-page.md`) once the pull request is merged. The owner reviews the text in that pull request before merge; the runner neither checks nor records this review. Footer links for Terms need a `MediaWiki:` message in `bundle/`, not here.
 
 Publish step: each page carries "Page status: Current development (commit to be added at publication)". The commit reference is filled by pull request before publishing, as `docs/style/labels.md` requires the commit to be named: replace the parenthetical with the commit in the `.wiki` file and merge that change first. The publisher and the runner do not add or substitute it at save time, so a page still holding the parenthetical must not be published.
 

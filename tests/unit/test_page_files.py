@@ -119,9 +119,32 @@ class RefusalTest(TempPages):
                     title_from_parts(("Main", name))
                 self.assertEqual(caught.exception.reason, "path")
 
+    def test_lowercase_percent_escape_is_refused(self) -> None:
+        for name in ("Why%3f.wiki", "Note%3a.wiki", "A%2a.wiki"):
+            with self.subTest(name=name):
+                with self.assertRaises(PageRefused) as caught:
+                    title_from_parts(("Main", name))
+                self.assertEqual(caught.exception.reason, "path")
+        with self.assertRaises(PageRefused):
+            decode_component("%25%3a")
+
+    def test_raw_reserved_characters_are_refused(self) -> None:
+        for name in ('a:b.wiki', "why?.wiki", "a*b.wiki", 'q"x.wiki', "<a>.wiki", "a|b.wiki"):
+            with self.subTest(name=name):
+                with self.assertRaises(PageRefused) as caught:
+                    title_from_parts(("Main", name))
+                self.assertEqual(caught.exception.reason, "path")
+
+    def test_mediawiki_illegal_title_characters_are_refused(self) -> None:
+        for name in ("a#b.wiki", "a[b.wiki", "a]b.wiki", "a{b.wiki", "a}b.wiki", "a%23b.wiki"):
+            with self.subTest(name=name):
+                with self.assertRaises(PageRefused) as caught:
+                    title_from_parts(("Project", name))
+                self.assertEqual(caught.exception.reason, "path")
+
     def test_colon_under_main_is_refused_as_namespace(self) -> None:
         with self.assertRaises(PageRefused) as caught:
-            title_from_parts(("Main", "Project:X.wiki"))
+            title_from_parts(("Main", "Project%3AX.wiki"))
         self.assertEqual(caught.exception.reason, "namespace")
 
     def test_every_denylisted_namespace_is_refused(self) -> None:

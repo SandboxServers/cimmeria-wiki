@@ -13,9 +13,10 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from wikilib.mwapi import ApiError, sha256_text
-from wikilib.page_files import MAX_PAGE_BYTES, text_hash
+from wikilib.page_files import MAX_PAGE_BYTES, PageRefused, text_hash
 from wikilib.publish_runner import SUMMARY, main, run
 from wikilib.publisher import normalize, publish
 
@@ -34,8 +35,9 @@ TITLE = "Project:Contact"
 class FakeWiki:
     """Stands in for MwApi: one account, an in-memory page store and a call log."""
 
-    def __init__(self, groups: tuple[str, ...] = ("ai-agent",)) -> None:
+    def __init__(self, groups: tuple[str, ...] = ("ai-agent",), rights: tuple[str, ...] = ()) -> None:
         self.groups = list(groups)
+        self.rights = list(rights)
         self.name = "Runner"
         self.calls: list[str] = []
         self.pages: dict[str, list[dict]] = {}
@@ -56,7 +58,8 @@ class FakeWiki:
 
     def userinfo(self) -> dict:
         self.calls.append("userinfo")
-        return {"name": self.name, "groups": list(self.groups), "implicitgroups": ["*", "user", "autoconfirmed"]}
+        return {"name": self.name, "groups": list(self.groups), "implicitgroups": ["*", "user", "autoconfirmed"],
+                "rights": list(self.rights)}
 
     def latest(self, title: str) -> tuple[int | None, str | None]:
         self.calls.append("latest")
@@ -162,6 +165,19 @@ class AccountTest(RunnerCase):
                 code, line = self.publish(self.page())
                 self.assertEqual((code, line["reason"]), (2, "account"))
                 self.assertEqual(self.wiki.edits(), 0)
+
+    def test_bot_autopatrol_or_patrol_rights_are_refused_even_in_ai_agent(self) -> None:
+        for rights in (("bot",), ("autopatrol",), ("patrol",), ("read", "edit", "patrol")):
+            with self.subTest(rights=rights):
+                self.wiki = FakeWiki(rights=rights)
+                code, line = self.publish(self.page())
+                self.assertEqual((code, line["reason"]), (2, "account"))
+                self.assertEqual(self.wiki.edits(), 0)
+
+    def test_ordinary_ai_agent_rights_still_publish(self) -> None:
+        self.wiki = FakeWiki(rights=("read", "edit", "createpage", "move"))
+        code, line = self.publish(self.page())
+        self.assertEqual((code, line["status"]), (0, "published"))
 
     def test_login_refusal_is_reported_as_account(self) -> None:
         self.wiki.login_error = ApiError("login-failed", f"bad {SENTINEL_BOT}")
@@ -295,6 +311,23 @@ class InjectionTest(RunnerCase):
                          f"{SUMMARY} [cimwiki-publish sha256={digest} base=101]")
 
 
+class CheckFailureTest(RunnerCase):
+    def test_failures_outside_the_page_checks_give_one_unexpected_line(self) -> None:
+        for error in (PageRefused("path"), OSError("lstat failed"), ValueError("embedded null byte")):
+            with self.subTest(error=type(error).__name__):
+                with mock.patch("wikilib.publish_runner.check_tree", side_effect=error):
+                    code, lines = run(["check", str(self.root)], env={}, api_factory=self.factory)
+                self.assertEqual(code, 1)
+                self.assertEqual(len(lines), 1)
+                self.assertEqual((lines[0]["status"], lines[0]["reason"]), ("error", "unexpected"))
+
+    def test_nul_in_the_check_target_gives_one_line_and_no_exception(self) -> None:
+        argv = ["check", "Project/Contact\x00.wiki", "--pages", str(self.root)]
+        code, lines = run(argv, env={}, api_factory=self.factory)
+        self.assertEqual(len(lines), 1)
+        self.assertEqual((code, lines[0]["status"]), (2, "refused"))
+
+
 class CorpusAndStaticTest(unittest.TestCase):
     def test_every_sidecar_under_pages_passes_check(self) -> None:
         code, lines = run(["check", str(REPO / "pages")], env={}, api_factory=FakeWiki)
@@ -305,7 +338,7 @@ class CorpusAndStaticTest(unittest.TestCase):
 
     def test_no_agent_or_skill_drives_the_publish_subcommand(self) -> None:
         pattern = re.compile(r"publish_runner[^\n]{0,80}\bpublish\b")
-        for name in (".claude", ".codex"):
+        for name in (".claude", ".codex", ".agents"):
             base = REPO / name
             if not base.is_dir():
                 continue

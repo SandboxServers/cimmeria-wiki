@@ -36,6 +36,7 @@ _HEX64 = re.compile(r"[0-9a-f]{64}")
 _NS_DIR = re.compile(r"[A-Za-z][A-Za-z_]*")
 _SEPARATORS = re.compile(r"[\\/]")
 _ESCAPES = {"3A": ":", "3F": "?", "2A": "*", "22": '"', "3C": "<", "3E": ">", "7C": "|", "25": "%"}
+_RAW_REFUSED = frozenset(':?*"<>|#[]{}')
 _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT (Windows junctions and links)
 
 
@@ -83,12 +84,18 @@ def normalize_title(title: str) -> str:
 
 
 def decode_component(name: str) -> str:
-    """Decode one file-name component to title text. Only the escapes above are accepted."""
+    """Decode one file-name component to title text. Only the uppercase escapes above are accepted.
+
+    A raw reserved character (: ? * " < > |) or a MediaWiki-illegal title character (# [ ] {})
+    is refused. Those can reach a title only through an escape, and no escape exists for the
+    MediaWiki ones, so a raw occurrence is never a page name."""
+    if any(ch in _RAW_REFUSED for ch in name):
+        raise PageRefused("path")
     out: list[str] = []
     i = 0
     while i < len(name):
         if name[i] == "%":
-            code = name[i + 1:i + 3].upper()
+            code = name[i + 1:i + 3]
             if code not in _ESCAPES:
                 raise PageRefused("path")
             out.append(_ESCAPES[code])

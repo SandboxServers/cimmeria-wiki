@@ -36,6 +36,8 @@ SUMMARY = "LR-74 runner"
 ENV_NAMES = {"url": "CIMWIKI_PUBLISH_URL", "login": "CIMWIKI_PUBLISHER_LOGIN", "bot": "CIMWIKI_PUBLISHER_BOT_PASSWORD"}
 REQUIRED_GROUP = "ai-agent"
 FORBIDDEN_GROUPS = frozenset({"sysop", "bot", "interface-admin", "bureaucrat", "import-bot", "sync-bot"})
+# Rights that let an account skip patrol or edit as a bot. Refused in addition to the groups above.
+FORBIDDEN_RIGHTS = frozenset({"bot", "autopatrol", "patrol"})
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 COMMANDS = ("hash", "check", "publish")
 PAGES_FLAG = "--pages"
@@ -143,9 +145,11 @@ def config_from_env(env: Mapping[str, str]) -> tuple[str, str, str]:
 
 
 def check_account(info: Mapping[str, Any]) -> None:
-    """Only an ai-agent account with none of the admin or bot groups may publish (spec 2.4)."""
+    """Only an ai-agent account with none of the admin or bot groups, and none of the bot, autopatrol
+    or patrol rights, may publish (spec 2.4). Refused groups and rights are added, not an allowlist."""
     groups = set(info.get("groups") or []) | set(info.get("implicitgroups") or [])
-    if REQUIRED_GROUP not in groups or groups & FORBIDDEN_GROUPS:
+    rights = set(info.get("rights") or [])
+    if REQUIRED_GROUP not in groups or groups & FORBIDDEN_GROUPS or rights & FORBIDDEN_RIGHTS:
         raise PageRefused("account")
 
 
@@ -196,11 +200,17 @@ def run_hash(target: str, pages: Path) -> tuple[int, list[dict]]:
 
 
 def run_check(target: str, pages: Path) -> tuple[int, list[dict]]:
-    """check on one page, or on every page and orphan sidecar under a pages directory."""
-    if Path(target).is_dir():
-        rows = check_tree(Path(target))
-    else:
-        rows = [check_one(target, pages)]
+    """check on one page, or on every page and orphan sidecar under a pages directory.
+
+    A failure outside the per-page checks (a refused root or link, an OS error, or a NUL in the
+    path) gives one unexpected error line and exit 1, so the output stays one JSON line."""
+    try:
+        if Path(target).is_dir():
+            rows = check_tree(Path(target))
+        else:
+            rows = [check_one(target, pages)]
+    except (PageRefused, OSError, ValueError):
+        return 1, [result_line(None, "error", None, None, "unexpected")]
     lines = [result_line(title, "refused" if reason else "ok", None, None, reason, path=shown)
              for shown, title, reason in rows]
     return (2 if any(line["reason"] for line in lines) else 0), lines
