@@ -1,0 +1,26 @@
+''AI-assisted page: drafted by an AI agent; not official canon.''
+
+Page status: Current development (commit to be added at publication)
+
+'''Copyrights''' explains who owns the content of Cimmeria Wiki and under what terms you may reuse it. Cimmeria Wiki is a fan project. It is not affiliated with or endorsed by the rights holders of Stargate Worlds or the Stargate franchise.
+
+== Text written for this wiki ==
+Text that contributors and AI agents write for this wiki is released under the [https://creativecommons.org/licenses/by-sa/4.0/ Creative Commons Attribution-ShareAlike 4.0 International license] (CC BY-SA 4.0). The license text is not reproduced or paraphrased here. By saving an edit you agree to release your contribution under that license. [COUNSEL TO CONFIRM]
+
+AI-assisted pages carry a notice, and their edits carry the tag ''cimwiki-ai''. Text written by an agent is never official canon of Stargate Worlds or the Stargate franchise.
+
+== Non-free items ==
+Some material on this wiki belongs to the rights holders and is not covered by the license above. It is marked non-free.
+* '''Screenshots and small icons.''' (planned) Each uploaded file carries a fair-use rationale. Fair use is decided case by case.
+* '''Bulk extracted material.''' Policy: textures, models, audio and client files taken in bulk are refused. (planned)
+* '''Transcript pages.''' Dialog and mission text in the Transcript namespace may reproduce text owned by the rights holders. It stays live under the takedown process described on [[Project:DMCA notice]].
+
+(planned) Non-free items are excluded from any export or archive of the wiki that is offered under the license above. If they are exported at all, they go separately and without a license grant.
+
+A takedown process is not a right to republish. Removal of an item under a notice does not give anyone else permission to copy it.
+
+== Trademarks ==
+[OWNER TO FILL: trademark notice] [COUNSEL TO CONFIRM] No owner names or trademark claims are stated in this draft.
+
+== Reporting a problem ==
+If you hold rights in something on this wiki, see [[Project:DMCA notice]]. Other questions go to [[Project:Contact]].

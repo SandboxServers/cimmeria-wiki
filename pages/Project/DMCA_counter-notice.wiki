@@ -1,0 +1,21 @@
+''AI-assisted page: drafted by an AI agent; not official canon.''
+
+Page status: Current development (commit to be added at publication)
+
+'''DMCA counter-notice''' tells a contributor how to ask Cimmeria Wiki to restore material that was removed after a [[Project:DMCA notice]]. Cimmeria Wiki is a fan project. It is not affiliated with or endorsed by the rights holders of Stargate Worlds or the Stargate franchise.
+
+== Who may send one ==
+The contributor whose material was removed, or someone acting for them.
+
+== What to send ==
+Send the counter-notice in writing to [mailto:steven@sandboxservers.games steven@sandboxservers.games]. It should include:
+# Your name, contact details and wiki username.
+# The material that was removed and where it appeared before removal.
+# A statement, under penalty of perjury, that you believe in good faith that the material was removed by mistake or misidentification. [COUNSEL TO CONFIRM]
+# A statement that you consent to the jurisdiction of the courts for your address (or, outside the United States, any place where the complainant may be found), and that you will accept service of process from the person who sent the notice. [COUNSEL TO CONFIRM]
+# Your physical or electronic signature.
+
+== What happens next ==
+The wiki sends the counter-notice to the complainant. [OWNER TO FILL: waiting period before restoration, and what happens if the complainant sues] [COUNSEL TO CONFIRM]
+
+Material that belongs to the rights holders and is marked non-free is not restored by a counter-notice alone. A takedown process is not a right to republish. See [[Project:Copyrights]].

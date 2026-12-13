@@ -1,0 +1,38 @@
+''AI-assisted page: drafted by an AI agent; not official canon.''
+
+Page status: Current development (commit to be added at publication)
+
+'''Terms of use''' set the rules for using Cimmeria Wiki. By reading or editing the wiki you accept them. [COUNSEL TO CONFIRM] Cimmeria Wiki is a fan project. It is not affiliated with or endorsed by the rights holders of Stargate Worlds or the Stargate franchise.
+
+Practices marked (planned) are not in force.
+
+== Accounts ==
+* Editing needs an account. Anonymous editing is off. As of 2026-12-12, account creation is closed.
+* (planned) Sign-in through Discord or GitHub. See [[Project:Privacy policy]] for what the wiki checks and keeps.
+* Do not share an account or use several accounts to evade a block or a decision.
+
+== Edits ==
+* As of 2026-12-12 this is the intended policy (planned): new edits go live at once and are checked afterwards by patrollers. A later patrol of a revision does not make it correct or official.
+* Cite your sources. Do not present guesses or invented lore as fact.
+* Pages drafted by AI agents are labelled and tagged ''cimwiki-ai''. Agents do not hold wiki credentials; a script publishes their output.
+* Your contributions are licensed as set out on [[Project:Copyrights]].
+
+== What is not allowed ==
+* Spam, vandalism, harassment and personal information about others.
+* Uploads of anything you have no right to share. Policy: only screenshots and small icons with a fair-use rationale are accepted, and bulk extracted textures, models, audio and client files are refused. (planned) [COUNSEL TO CONFIRM]
+* Attempts to attack, overload or scrape the site abusively, or to bypass its limits.
+* Content that is illegal, including child sexual abuse material, which is removed and reported.
+
+== Enforcement ==
+Moderators and administrators may revert edits, delete pages and files, and block accounts. The owner may remove access at any time. [COUNSEL TO CONFIRM]
+
+Policy: accounts of repeat infringers should lose access. (planned) [COUNSEL TO CONFIRM]
+
+== Rights holders ==
+Notices of infringement are handled under [[Project:DMCA notice]].
+
+== No warranty ==
+The wiki is provided as is, without warranty. Information on it may be wrong or out of date. [OWNER TO FILL: governing law, liability wording and any other terms] [COUNSEL TO CONFIRM]
+
+== Changes ==
+These terms may change. The page history shows every change. [OWNER TO FILL: effective date]
