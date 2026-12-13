@@ -16,7 +16,7 @@ Every factual statement on a page belongs to exactly one of five provenance tier
 
 ### Rules for the tiers
 
-- **Seed data is its own tier.** The seed is the emulator's database. A seed value is never called the game's own data, shipped data, original data, retail data or 2009 design (the tier 1 label's year is never applied to it). Its lineage is not asserted here; a page states lineage only with a cited code path or seed export key. It may be described as matching the client's cooked data only where the import record for that field is marked `matched`. Until a field is compared, it stays `inferred` (see Verification below).
+- **Seed data is its own tier.** The seed is the emulator's database. A seed value is never called the game's own data, shipped data, original data, retail data or 2009 design. Its lineage is not asserted here; a page states lineage only with a cited code path or seed export key. It may be described as matching the client's cooked data only where the import record for that field is marked `matched`. Until a field is compared, it stays `inferred` (see Verification below).
 - **Client data is not 2009 design.** The client files are a build artifact. They show what the client could load. They do not show what was playable or intended. A page that says a thing was playable in the 2009 beta needs a tier 1 source.
 - **RE finding is not emulator behaviour.** An RE finding says what the client as shipped does. Emulator behaviour says what Cimmeria does today. A page that states both labels both.
 - **Emulator behaviour carries a date.** Write "as of 2026-12-05" or name the release. Do not write "currently".
@@ -34,13 +34,13 @@ Generated blocks carry these fields next to the tier. They refine the tier; they
 
 | Field | Values |
 |---|---|
-| Origin | `CME`, `Giza`, `Cimmeria` |
+| Origin | `CME`, `Giza`, `Cimmeria` (import-record enum values, not lineage claims; their meaning is defined by the import record) |
 | Evidence | Archive key, pak entry, seed key at a commit, binary observation, or test name |
 | Verification | `matched` (compared and agrees), `inferred` (not compared), `unresolved` |
 | Applicability | Client build, server release, content revision |
 | Playability | `defined`, `implemented`, `tested`, `released`, `deployed`, `observed in play` |
 
-A mismatch is marked `Cimmeria` or `unresolved`, never `CME`. Present in the client files is `defined`, which is not playable.
+A mismatch is marked with an Origin other than the one it disagrees with, or `unresolved`, as the import record defines. Present in the client files is `defined`, which is not playable.
 
 ## Page status labels
 

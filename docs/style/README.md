@@ -1,6 +1,6 @@
 # Style guide
 
-The house style guide. Every writer, enricher and reviewer reads it; "uncited" and "unlabelled tier" are fix notes against it. Per-type layout pages will be added beside it. The tier names and labels are defined in [labels.md](labels.md).
+The house style guide. Every writer, enricher and reviewer reads it; "uncited" and "unlabelled tier" are fix notes against it. The tier names and labels are defined in [labels.md](labels.md).
 
 ## 1. Evidence model
 
@@ -12,8 +12,8 @@ Facts about the emulator come from the code, the seed export and server state, n
 
 - Nothing an agent writes is official canon. Agent-written lore is labelled and kept apart from sourced material.
 - Only a tier 1 source supports a claim about what the game said, intended or made playable.
-- Seed data is never called the game's own data, shipped data, original data, retail data or 2009 design.
-- Content in the client files is not thereby playable, shipped or canon. Say which of these is meant.
+- A seed value is never called the game's own data, shipped data, original data, retail data or 2009 design.
+- Content in the client files is not thereby playable, released in play or canon. Say which of these is meant.
 - Franchise (Stargate) material is labelled as franchise, never as Stargate Worlds design.
 - Lore pages separate "In Stargate Worlds (tier 1 sources only)", "In the Stargate franchise" and "Community or agent synthesis".
 
