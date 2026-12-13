@@ -28,6 +28,9 @@ NS_PREFIX = {
     0: "", 3000: "Lore", 3004: "Transcript", 3006: "Data", 3014: "Update", 3016: "Agent",
     3018: "Calculator", 3020: "Feedback", 3022: "Record", 3024: "Review", 10: "Template",
     828: "Module", 8: "MediaWiki", 9592: "Bucket",
+    # LR-11. The P0 test stack sets $wgMetaNamespace = 'CimWiki' (stack/mediawiki/LocalSettings.php),
+    # so namespace 4 is named CimWiki here; production uses Project (owner decision D14).
+    4: "CimWiki", 12: "Help",
 }
 # Role that creates the seed page for a namespace (C3 holders); sysop otherwise.
 SEEDERS = {3022: "import-bot", 3016: "publisher", 3024: "publisher", 8: "sync-bot",

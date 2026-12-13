@@ -11,13 +11,15 @@ from unittest import mock
 
 from tests.contract import rights_expectations as oracle
 from tests.contract.rights_expectations import (
-    BOT_ROLES, CONTENT_NAMESPACES, DEPLOY_KEEPS_WRITES, FENCE, FENCE_OFF_OVERLAY,
-    FORBIDDEN_RIGHTS, HUMAN_ROLES, NAMESPACES, OPS, PROTECTION, REQUIRED_RIGHTS, ROLE_GROUPS,
-    ROLES, UPLOAD_NAMESPACE, active_fence, core_allowed, expected, expected_in_deploy_mode,
-    fence_allows, namespaces_for,
+    AGENT_PROSE_NAMESPACES, BOT_ROLES, CONTENT_NAMESPACES, DEPLOY_KEEPS_WRITES, FENCE,
+    FENCE_OFF_OVERLAY, FORBIDDEN_RIGHTS, HUMAN_ROLES, NAMESPACES, OPS, PROTECTION,
+    REQUIRED_RIGHTS, ROLE_GROUPS, ROLES, UPLOAD_NAMESPACE, active_fence, core_allowed, expected,
+    expected_in_deploy_mode, fence_allows, namespaces_for,
 )
 
 C3_NAMESPACES = {0, 3000, 3004, 3006, 3014, 3016, 3018, 3020, 3022, 3024, 10, 828, 8}
+# LR-11 adds Project (4) and Help (12) to the matrix, for the ai-agent fence only.
+LR11_NAMESPACES = {4, 12}
 
 
 def _cases(overlays=()):
@@ -38,7 +40,7 @@ class OracleCoverageTests(unittest.TestCase):
         self.assertEqual(set(FORBIDDEN_RIGHTS), set(ROLES))
 
     def test_every_c3_namespace_is_tested(self) -> None:
-        self.assertEqual(set(NAMESPACES), C3_NAMESPACES)
+        self.assertEqual(set(NAMESPACES), C3_NAMESPACES | LR11_NAMESPACES)
         self.assertEqual(len(NAMESPACES), len(set(NAMESPACES)))
 
     def test_protected_namespaces_are_tested(self) -> None:
@@ -139,6 +141,54 @@ class FenceTests(unittest.TestCase):
                              {"p1-bucket": {"sync-bot": frozenset({9592})}}):
             active_fence(("p1-bucket",))
         self.assertEqual(FENCE, before)
+
+
+class AgentProseFenceTests(unittest.TestCase):
+    """LR-11: Project (4) and Help (12) are writable by the publisher (ai-agent) only."""
+
+    def test_agent_prose_namespaces_are_project_and_help(self) -> None:
+        self.assertEqual(AGENT_PROSE_NAMESPACES, {4, 12})
+
+    def test_publisher_may_create_and_edit_in_project_and_help(self) -> None:
+        for ns in (4, 12):
+            for op in ("create", "edit"):
+                with self.subTest(ns=ns, op=op):
+                    self.assertTrue(expected("publisher", ns, op))
+
+    def test_publisher_move_stays_revoked_in_project_and_help(self) -> None:
+        for ns in (4, 12):
+            with self.subTest(ns=ns):
+                self.assertFalse(expected("publisher", ns, "move"))
+
+    def test_publisher_upload_stays_refused_outside_file(self) -> None:
+        for ns in (4, 12):
+            with self.subTest(ns=ns):
+                self.assertFalse(expected("publisher", ns, "upload"))
+
+    def test_other_bot_groups_gain_no_project_or_help_write(self) -> None:
+        for role in ("import-bot", "sync-bot", "feedback-bot"):
+            for ns in (4, 12):
+                for op in ("create", "edit", "move"):
+                    with self.subTest(role=role, ns=ns, op=op):
+                        self.assertFalse(expected(role, ns, op))
+
+    def test_human_rows_in_project_and_help_are_unchanged(self) -> None:
+        for role in HUMAN_ROLES:
+            for ns in (4, 12):
+                for op in ("create", "edit", "move"):
+                    with self.subTest(role=role, ns=ns, op=op):
+                        self.assertEqual(expected(role, ns, op), core_allowed(role, ns, op))
+
+    def test_templates_modules_and_mediawiki_stay_outside_the_agent_fence(self) -> None:
+        for ns in (8, 10, 828):
+            with self.subTest(ns=ns):
+                self.assertNotIn(ns, FENCE["ai-agent"])
+                self.assertFalse(expected("publisher", ns, "edit"))
+
+    def test_fence_off_opens_project_and_help_to_core_only(self) -> None:
+        for ns in (4, 12):
+            with self.subTest(ns=ns):
+                self.assertTrue(expected("publisher", ns, "edit", (FENCE_OFF_OVERLAY,)))
 
 
 class DeployModeTests(unittest.TestCase):
