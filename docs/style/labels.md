@@ -38,9 +38,9 @@ Generated blocks carry these fields next to the tier. They refine the tier; they
 | Evidence | Archive key, pak entry, seed key at a commit, binary observation, or test name |
 | Verification | `matched` (compared and agrees), `inferred` (not compared), `unresolved` |
 | Applicability | Client build, server release, content revision |
-| Playability | `defined`, `implemented`, `tested`, `released`, `deployed`, `observed in play` |
+| Playability | `defined`, `implemented`, `tested`, `released`, `deployed`, `observed in play`; present in the client files is `defined`, which is not playable |
 
-A mismatch is marked with an Origin other than the one it disagrees with, or `unresolved`, as the import record defines. Present in the client files is `defined`, which is not playable.
+A mismatch marks the field `Cimmeria` or `unresolved`, never `CME`, as the import record defines.
 
 ## Page status labels
 
