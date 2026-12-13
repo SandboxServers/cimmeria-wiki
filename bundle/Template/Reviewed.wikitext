@@ -1,0 +1,12 @@
+{{#invoke:ReviewMark|main}}<noinclude>
+Shows a review mark box for the page it is placed on. It takes no parameters.
+
+* "Reviewed" appears only when the page's mark on <code>Review:&lt;page id&gt;</code> names the current revision. The mark is one human patrol of one exact revision. The next edit ends it.
+* "Unreviewed AI draft" appears in every other case, including a missing or unreadable mark.
+* The box always carries text; it never relies on colour.
+* A mark is not a publishing gate, does not verify facts, and does not make a page official canon.
+* Trust assumption: marks are written by the review mirror. The module checks <code>rev_id</code> and, when present, <code>page_id</code> (a mark copied to another page does not show "Reviewed"). It does not check <code>rev_sha256</code>.
+* An edit to a <code>Review:</code> page should re-render the pages that transclude this template. This is to be verified in a contract run.
+
+Source: <code>bundle/Template/Reviewed.wikitext</code> in the repository. Change it by pull request only.
+</noinclude>
