@@ -197,6 +197,10 @@ $address = '\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\
 # IPv6 literals: a compressed form (with a double colon) that holds a digit. ::1 is the only one allowed.
 $ipv6 = '(?<![\w:])(?=[0-9A-Fa-f:]*\d)(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?(?![\w:])'
 $email = '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+# Owner decision D15 (2026-12-12), packet LR-40: the public legal contact address may appear in these
+# three pages only. An exact, case-sensitive path list with no wildcards; it relaxes the e-mail rule
+# alone, so the address, secret, wording and other rules still apply to these files.
+$emailAllowedPaths = @('pages/Project/Contact.wiki', 'pages/Project/DMCA_notice.wiki', 'pages/Project/DMCA_counter-notice.wiki')
 $secrets = @(
     '(?i)(password|passwd|api[_-]?key|client[_-]?secret|token)\s*[:=]\s*[''"]?[A-Za-z0-9/+_\-]{12,}',
     'AKIA[0-9A-Z]{16}',
@@ -369,7 +373,7 @@ foreach ($file in $files) {
     foreach ($match in [regex]::Matches($text, $ipv6)) {
         if ($match.Value -ne '::1') { $problems.Add("address: $file contains an IPv6 literal that is not ::1") }
     }
-    if ($text -match $email) { $problems.Add("email: $file contains an e-mail address") }
+    if (($emailAllowedPaths -cnotcontains $file) -and ($text -match $email)) { $problems.Add("email: $file contains an e-mail address") }
     $leaf = [IO.Path]::GetFileName($file)
     $isPhp = $leaf -match '(?i)\.php(?:\..+)?$'
     $isCode = $leaf -match '(?i)\.(?:py|js|ts|lua|rb|go|java|cs|kt|rs|swift|ps1|psm1)$'
