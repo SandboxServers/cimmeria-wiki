@@ -6,9 +6,9 @@ Files: `Privacy_policy`, `Copyrights`, `Terms_of_use`, `DMCA_notice`, `DMCA_coun
 
 ## Publishing
 
-The publisher fence excludes namespace 4, so the owner saves the approved text by hand as a sysop (layout note section 3). Footer links for Terms need a `MediaWiki:` message in `bundle/`, not here.
+The agent fence includes Project (4) and Help (12) since LR-11, so approved text publishes through the publisher runner (`docs/runbooks/publish-page.md`) after the owner approves it. Footer links for Terms need a `MediaWiki:` message in `bundle/`, not here.
 
-Publish step: each page carries "Page status: Current development (commit to be added at publication)". The publisher step adds the commit reference at save time (owner ruling), as `docs/style/labels.md` requires the commit to be named. Replace the parenthetical with the commit when saving.
+Publish step: each page carries "Page status: Current development (commit to be added at publication)". The commit reference is filled by pull request before publishing, as `docs/style/labels.md` requires the commit to be named: replace the parenthetical with the commit in the `.wiki` file and merge that change first. The publisher and the runner do not add or substitute it at save time, so a page still holding the parenthetical must not be published.
 
 ## Page notice and status label (owner ruling)
 
