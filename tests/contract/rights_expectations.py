@@ -24,10 +24,12 @@ ROLES = ("user", "autoconfirmed", "trusted", "moderator", "sysop",
          "import-bot", "sync-bot", "publisher", "feedback-bot")
 HUMAN_ROLES = ("user", "autoconfirmed", "trusted", "moderator", "sysop")
 BOT_ROLES = ("import-bot", "sync-bot", "publisher", "feedback-bot")
-NAMESPACES = (0, 3000, 3004, 3006, 3014, 3016, 3018, 3020, 3022, 3024, 10, 828, 8)
+NAMESPACES = (0, 3000, 3004, 3006, 3014, 3016, 3018, 3020, 3022, 3024, 10, 828, 8, 4, 12)
 UPLOAD_NAMESPACE = 6
 OPS = ("create", "edit", "move", "upload")
 CONTENT_NAMESPACES = frozenset({0, 3000, 3002, 3008, 3010, 3012})
+# LR-11: Project (4) and Help (12) are prose namespaces the ai-agent (publisher) group may write.
+AGENT_PROSE_NAMESPACES = frozenset({4, 12})
 
 # Groups of each role (C4). The fence is keyed by group (C3).
 ROLE_GROUPS: dict[str, tuple[str, ...]] = {
@@ -59,7 +61,7 @@ FENCE: dict[str, frozenset[int]] = {
     "import-bot": CONTENT_NAMESPACES | {3022},
     "sync-bot": frozenset({8, 10, 828, 3018}),
     "feedback-bot": frozenset({3020}),
-    "ai-agent": CONTENT_NAMESPACES | {3016, 3024},
+    "ai-agent": CONTENT_NAMESPACES | {3016, 3024} | AGENT_PROSE_NAMESPACES,
 }
 OVERLAY_FENCE: dict[str, dict[str, frozenset[int]]] = {
     "p1-bucket": {"sync-bot": frozenset({9592})},

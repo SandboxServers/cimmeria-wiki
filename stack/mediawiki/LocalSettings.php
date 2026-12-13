@@ -168,7 +168,7 @@ $wgCimWikiFence = [
 	'import-bot' => [ 3022, 0, 3000, 3002, 3008, 3010, 3012 ],
 	'sync-bot' => [ 8, 10, 828, 3018 ],
 	'feedback-bot' => [ 3020 ],
-	'ai-agent' => [ 0, 3000, 3002, 3008, 3010, 3012, 3016, 3024 ],
+	'ai-agent' => [ 0, 3000, 3002, 3008, 3010, 3012, 3016, 3024, 4, 12 ],
 ];
 
 ## Extensions. Bucket is not loaded here; the WB-16 overlay loads it.
