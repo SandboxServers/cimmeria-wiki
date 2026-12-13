@@ -1,4 +1,6 @@
-''AI-assisted page: drafted by an AI agent; not official canon.'' Page status: Current development.
+''AI-assisted page: drafted by an AI agent; not official canon.''
+
+Page status: Current development (commit to be added at publication)
 
 '''DMCA notice''' tells rights holders how to ask Cimmeria Wiki to remove material that infringes their copyright. Cimmeria Wiki is a fan project. It is not affiliated with or endorsed by the rights holders of Stargate Worlds or the Stargate franchise.
 
@@ -19,6 +21,6 @@ A notice should be in writing and include:
 * The contributor may reply with a [[Project:DMCA counter-notice]].
 * Material that belongs to the rights holders, such as Transcript pages and non-free screenshots, is marked non-free (see [[Project:Copyrights]]). It stays live unless a notice or other decision removes it.
 * A takedown process is not a right to republish. Removed material is not restored for others to reuse. [COUNSEL TO CONFIRM]
-* Repeat infringers lose their accounts. [COUNSEL TO CONFIRM]
+* Policy: repeat infringers should lose their accounts. (planned) [COUNSEL TO CONFIRM]
 
 Knowingly false notices can carry legal liability. [COUNSEL TO CONFIRM]

@@ -1,4 +1,6 @@
-''AI-assisted page: drafted by an AI agent; not official canon.'' Page status: Current development.
+''AI-assisted page: drafted by an AI agent; not official canon.''
+
+Page status: Current development (commit to be added at publication)
 
 '''Copyrights''' explains who owns the content of Cimmeria Wiki and under what terms you may reuse it. Cimmeria Wiki is a fan project. It is not affiliated with or endorsed by the rights holders of Stargate Worlds or the Stargate franchise.
 
@@ -9,11 +11,11 @@ AI-assisted pages carry a notice, and their edits carry the tag ''cimwiki-ai''. 
 
 == Non-free items ==
 Some material on this wiki belongs to the rights holders and is not covered by the license above. It is marked non-free.
-* '''Screenshots and small icons.''' Each uploaded file carries a fair-use rationale. Fair use is decided case by case.
-* '''Bulk extracted material.''' Textures, models, audio and client files taken in bulk are refused.
+* '''Screenshots and small icons.''' (planned) Each uploaded file carries a fair-use rationale. Fair use is decided case by case.
+* '''Bulk extracted material.''' Policy: textures, models, audio and client files taken in bulk are refused. (planned)
 * '''Transcript pages.''' Dialog and mission text in the Transcript namespace may reproduce text owned by the rights holders. It stays live under the takedown process described on [[Project:DMCA notice]].
 
-Non-free items are excluded from any export or archive of the wiki that is offered under the license above. If they are exported at all, they go separately and without a license grant.
+(planned) Non-free items are excluded from any export or archive of the wiki that is offered under the license above. If they are exported at all, they go separately and without a license grant.
 
 A takedown process is not a right to republish. Removal of an item under a notice does not give anyone else permission to copy it.
 

@@ -1,11 +1,13 @@
-''AI-assisted page: drafted by an AI agent; not official canon.'' Page status: Current development.
+''AI-assisted page: drafted by an AI agent; not official canon.''
+
+Page status: Current development (commit to be added at publication)
 
 '''Privacy policy''' describes what Cimmeria Wiki collects when you read it or sign in to edit it. Cimmeria Wiki is a fan project. It is not affiliated with or endorsed by the rights holders of Stargate Worlds or the Stargate franchise.
 
-Some practices below are planned and not yet in force; each is marked.
+Practices marked (planned) are not in force.
 
 == Reading ==
-Anyone can read the wiki without an account. The web server and the software keep technical logs that include the IP address of each request. (planned) Log IP addresses are kept for at most 30 days.
+Anyone can read the wiki without an account. (planned) The web server and the software keep technical logs that include the IP address of each request. (planned) Log IP addresses are kept for at most 30 days.
 
 == Accounts ==
 * Anonymous editing is off. As of 2026-12-12, account creation is closed.
