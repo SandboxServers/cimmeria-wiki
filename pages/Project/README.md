@@ -8,24 +8,57 @@ Files: `Privacy_policy`, `Copyrights`, `Terms_of_use`, `DMCA_notice`, `DMCA_coun
 
 The publisher fence excludes namespace 4, so the owner saves the approved text by hand as a sysop (layout note section 3). Footer links for Terms need a `MediaWiki:` message in `bundle/`, not here.
 
-## Placeholders
+## Page notice and status label (owner ruling)
 
-- Copyrights: trademark notice (owner and counsel).
-- Counsel review of all pages; [COUNSEL TO CONFIRM] marks the "by saving an edit you agree" wording, owner removal of access, repeat-infringer account loss, and "not restored for reuse".
-- DMCA notice: US Copyright Office registration number. The agent section is to be published only once registered (D15).
-- Privacy policy: account deletion offer; effective date.
-- Terms of use: governing law, liability wording, other terms; effective date.
-- DMCA counter-notice: waiting period and lawsuit wording (counsel).
-- Contact: any further public contact.
+Every page opens with an AI-assisted notice and one page status label from `docs/style/labels.md`. The style guide (section 8) requires the notice but gives no exact wording; the drafts use "AI-assisted page: drafted by an AI agent; not official canon." Confirm or supply the standard wording.
 
-## Open questions
+Label chosen: **Current development**, because these are draft policy pages for work on the default branch, not in a tagged release. The label definition asks for the commit to be named; add the commit when the pages are saved.
 
-1. Licence: CC BY-SA 4.0 is the owner's decision (repo README, dossier D-W23) and is stated on Copyrights. Open item for LR-10: the footer licence setting (prod settings set no rights URL or text).
-2. Retention and sign-in: the 90-day access-tool retention, 30-day log IPs, 90-day account age gate plus verified email (D-W11), Discord/GitHub sign-in, image metadata removal and email-feature-off are dossier design only. The drafts mark each "(planned)"; CheckUser is not loaded and none is configured. Update the pages as each goes live.
-3. Hosting of Transcript text and screenshots conflicts with the brief that the wiki hosts no third-party transcripts or images (layout note section 4). The drafts follow the dossier; the owner rules.
-4. Status of text decoded from cooked client data, and the trademark notice: not covered by the dossier.
-5. The prod settings set no rights URL or text, so the licence footer is missing (layout note, unverified).
-6. The Privacy policy states design from the dossier of 2026-12-05 (nothing deployed then). Confirm each statement against the deployed settings before publishing; the drafts cite no code.
-7. Sidecar `sources` are empty because the pages state policy, not emulator facts. Page status labels and the AI-assisted notice from the style guide are not added to policy pages; confirm.
-8. The legal contact address appears only on the Contact, DMCA notice and DMCA counter-notice pages. Do not copy it elsewhere.
-9. CSAM procedure (dossier section 10.2) is only mentioned in Terms; a written procedure is separate.
+## Markers
+
+Four forms only:
+
+- `[OWNER STEP]`: an action only the owner can do.
+- `[COUNSEL TO CONFIRM]`: placed directly after the sentence it covers.
+- `(planned)`: a single prefix on a practice that is not in force yet.
+- `[OWNER TO FILL: short label]`: a value the owner supplies. Examples: trademark notice; governing law and liability wording; effective date; account-deletion offer (for example, renaming an account and removing it from public lists; page history cannot be erased); waiting period before restoration and lawsuit wording; further public contact (such as a community channel).
+
+## Owner-only snippet: designated agent (add after registration)
+
+[OWNER STEP] Register the designated agent with the US Copyright Office (D15). Then add this section to `Project:DMCA notice`, after the lead:
+
+```
+== Designated agent ==
+Designated agent for notices of claimed infringement:
+* Contact: [mailto:ADDRESS ADDRESS]
+* US Copyright Office registration number: [registration number]
+```
+
+Use the approved legal contact address for ADDRESS and the real registration number. Do not publish the section before registration.
+
+## Dated statements
+
+"As of 2026-12-12, account creation is closed" and the edits-go-live-then-patrol ruling (D5) are dated statements. Update them when accounts open or the ruling changes.
+
+## Follow-ups
+
+- Category: `Category:Project pages` does not exist in the repository, so the category line is dropped from all six pages. Create the category and add the line back.
+- Footer license setting (LR-10): prod settings set no rights URL or text, so the license footer is missing (layout note, unverified).
+- CSAM procedure (dossier section 10.2) is only mentioned in Terms; a written procedure is separate.
+
+## Notes
+
+- License: CC BY-SA 4.0 is the owner's decision (repo README, dossier D-W23). Copyrights links the public license text.
+- Plain language: the pages use "you" in plain-language legal text by owner exception, to be confirmed.
+- Retention and sign-in: the 90-day access-tool retention, 30-day log IPs, 90-day account age gate plus verified email (D-W11), Discord/GitHub sign-in, image metadata removal and email-feature-off are dossier design only. The drafts mark each "(planned)"; CheckUser is not loaded and none is configured. Update the pages as each goes live.
+- Hosting: the wiki hosts screenshots and Transcript text per the dossier decisions. CLAUDE.md bans only committing third-party material to this repository, so there is no conflict.
+- The Privacy policy states design from the dossier of 2026-12-05 (nothing deployed then). Confirm each statement against the deployed settings before publishing; the drafts cite no code.
+- Sidecar `sources` are empty because the pages state policy, not emulator facts.
+- The legal contact address appears only on the Contact, DMCA notice and DMCA counter-notice pages, as `[mailto:ADDRESS ADDRESS]` links. Do not copy it elsewhere.
+
+## Open for owner and counsel
+
+1. Counsel review of every page, at each `[COUNSEL TO CONFIRM]`.
+2. Status of text decoded from cooked client data, and the trademark notice: not covered by the dossier.
+3. Confirm the notice wording and the "you" exception.
+4. Registration of the designated agent (D15).
