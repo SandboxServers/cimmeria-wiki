@@ -25,7 +25,7 @@ function Get-Problems([string]$Dir) {
     return @($out -split "`r?`n" | Where-Object { $_ -like 'check-repo: *' -and $_ -notlike 'check-repo: warn:*' })
 }
 
-function Invoke-Case([string]$Label, [scriptblock]$Inject, [int]$Expected, [string]$Wording = '') {
+function Invoke-Case([string]$Label, [scriptblock]$Inject, [int]$Expected, [string]$Wording = '', [string]$Email = '') {
     $dir = Join-Path ([IO.Path]::GetTempPath()) ('cw-check-' + [guid]::NewGuid().ToString('N'))
     try {
         New-Copy $dir
@@ -35,6 +35,10 @@ function Invoke-Case([string]$Label, [scriptblock]$Inject, [int]$Expected, [stri
         if ($Wording) {
             $has = @($lines | Where-Object { $_ -like 'check-repo: wording:*' }).Count -gt 0
             Assert-Case "check-repo: $Label wording problem $(if ($Wording -eq 'present') { 'expected' } else { 'unexpected' })" ($has -eq ($Wording -eq 'present'))
+        }
+        if ($Email) {
+            $hasMail = @($lines | Where-Object { $_ -like 'check-repo: email:*' }).Count -gt 0
+            Assert-Case "check-repo: $Label email problem $(if ($Email -eq 'present') { 'expected' } else { 'unexpected' })" ($hasMail -eq ($Email -eq 'present'))
         }
     } finally {
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
@@ -109,6 +113,27 @@ Invoke-Case 'address in docs/style/x.md is still flagged by the address check' {
     $address = (@('10', '1', '2', '3') -join '.')
     Write-Text $dir 'docs/style/x.md' ("# Title`r`n`r`nHost $address`r`n")
 } 1 'absent'
+# Owner decision D15 (2026-12-12), LR-40: e-mail allowed on three exact paths only. Built at run time.
+$mailText = 'Write to ops' + [char]64 + 'example.org' + "`n"
+foreach ($allowed in @('pages/Project/Contact.wiki', 'pages/Project/DMCA_notice.wiki', 'pages/Project/DMCA_counter-notice.wiki')) {
+    Invoke-Case "e-mail in $allowed is allowed by path" {
+        param($dir)
+        Write-Text $dir $allowed $mailText
+    } 0 '' 'absent'
+}
+Invoke-Case 'e-mail in pages/Project/Other.wiki is flagged' {
+    param($dir)
+    Write-Text $dir 'pages/Project/Other.wiki' $mailText
+} 1 '' 'present'
+Invoke-Case 'e-mail in docs/x.md is flagged' {
+    param($dir)
+    Write-Text $dir 'docs/x.md' ("# Title`r`n`r`n" + $mailText.Replace("`n", "`r`n"))
+} 1 '' 'present'
+Invoke-Case 'address in an e-mail-allowed path is still flagged by the address check' {
+    param($dir)
+    $address = (@('10', '1', '2', '3') -join '.')
+    Write-Text $dir 'pages/Project/Contact.wiki' ($mailText + "Host $address`n")
+} 1 '' 'absent'
 # LR-03b: a literal assigned to a secret-named PHP setting is a problem. getenv() and $_ENV reads,
 # and obvious placeholders, are not. The values are built here so that this file holds none.
 $secretHex = [Convert]::ToHexString([byte[]](0..31 | ForEach-Object { ($_ * 7 + 3) -band 0xFF }))
