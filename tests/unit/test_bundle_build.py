@@ -56,15 +56,25 @@ class RealBundleTests(unittest.TestCase):
         self.assertEqual(set(data["pages"]), {
             "Module:ReviewMark",
             "Module:Provenance",
+            "Module:TypeInfobox",
+            "Module:Navbox",
             "Template:Reviewed",
             "Template:Provenance",
             "Template:AI-drafted",
+            "Template:Infobox/Game system",
+            "Template:Infobox/Policy and help",
+            "Template:Navbox",
         })
         for title, rel in (("Module:ReviewMark", "Module/ReviewMark.lua"),
                            ("Module:Provenance", "Module/Provenance.lua"),
+                           ("Module:TypeInfobox", "Module/TypeInfobox.lua"),
+                           ("Module:Navbox", "Module/Navbox.lua"),
                            ("Template:Reviewed", "Template/Reviewed.wikitext"),
                            ("Template:Provenance", "Template/Provenance.wikitext"),
-                           ("Template:AI-drafted", "Template/AI-drafted.wikitext")):
+                           ("Template:AI-drafted", "Template/AI-drafted.wikitext"),
+                           ("Template:Infobox/Game system", "Template/Infobox/Game_system.wikitext"),
+                           ("Template:Infobox/Policy and help", "Template/Infobox/Policy_and_help.wikitext"),
+                           ("Template:Navbox", "Template/Navbox.wikitext")):
             self.assertEqual(data["pages"][title], (REAL_BUNDLE / rel).read_bytes().decode("utf-8"))
 
     def test_building_twice_gives_identical_bytes_and_digest(self) -> None:

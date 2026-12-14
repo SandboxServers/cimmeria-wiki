@@ -1,0 +1,12 @@
+{{#invoke:Navbox|main}}<noinclude>
+A generic navigation frame. It holds a title row and up to ten list rows. It holds no page list of its own; a page list belongs on the page that uses the frame.
+
+* <code><nowiki>{{Navbox|title=<text>|list1=<wikitext>|group1=<text>|...|list10=<wikitext>|group10=<text>}}</nowiki></code>
+* <code>title</code>: the title row and the accessible name of the navigation region.
+* <code>list1</code> to <code>list10</code>: the list in each row, as wikitext (for example links separated by a bullet).
+* <code>group1</code> to <code>group10</code>: an optional label shown before the matching list.
+
+Example: <code><nowiki>{{Navbox|title=Example|list1=[[A]] &#8226; [[B]]}}</nowiki></code>
+
+The frame is a <code>div</code> with <code>role="navigation"</code>. It does not collapse. Source: <code>bundle/Template/Navbox.wikitext</code> in the repository. Change it by pull request only.
+</noinclude>
