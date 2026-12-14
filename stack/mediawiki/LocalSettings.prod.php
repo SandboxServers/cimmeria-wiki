@@ -113,6 +113,9 @@ $wgExtraNamespaces[3022] = 'Record';
 $wgExtraNamespaces[3023] = 'Record_talk';
 $wgExtraNamespaces[3024] = 'Review';
 $wgExtraNamespaces[3025] = 'Review_talk';
+// Robots (LR-10 B1): __INDEX__ and __NOINDEX__ in a page cannot override the site robot policy above.
+// The list covers core namespaces 0-15, 828, 829 and every namespace added above, so no page can opt out of noindex.
+$wgExemptFromUserRobotsControl = array_merge( range( 0, 15 ), [ 828, 829 ], array_keys( $wgExtraNamespaces ) );
 
 ## Protection by namespace (C3). Content namespaces stay open to anyone who can edit.
 $wgNamespaceProtection[NS_MEDIAWIKI] = [ 'editinterface' ];
