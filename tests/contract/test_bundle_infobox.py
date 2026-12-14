@@ -41,6 +41,12 @@ VALID = [
      ["Page status", "Commit", "Current development", COMMIT]),
 ]
 
+# Whitespace note: a trailing space in a named template argument cannot reach the Lua check, because
+# MediaWiki trims named arguments before Scribunto sees them (`status=Current development |` arrives
+# as "Current development"). The inner double space below is the whitespace case that does reach
+# Lua, so it stands in for the trailing-space case in the render tests. The Python unit tests cover
+# the trailing-space values directly.
+
 # Invalid specimens (packet test 3 cases): (name, page text, visible tag the infobox must show).
 BAD_COMMIT = {
     "39 hex": COMMIT[:39],
