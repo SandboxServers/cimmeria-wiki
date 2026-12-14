@@ -14,6 +14,8 @@ Publish step: each page carries "Page status: Current development (commit to be 
 
 Every page opens with two banner lines: the AI-assisted notice, then one page status label from `docs/style/labels.md`. The style guide (section 8) requires the notice but gives no exact wording; the drafts use "AI-assisted page: drafted by an AI agent; not official canon." Confirm or supply the standard wording.
 
+The pages carry the LR-52 templates: the notice is `{{AI-drafted}}` and the status is `{{Provenance|status=...|commit=...}}`. The notice wording lives in `Template:AI-drafted`, not in the pages.
+
 Label chosen: **Current development**, because these are draft policy pages for work on the default branch, not in a tagged release.
 
 ## Markers

@@ -1,6 +1,6 @@
-''AI-assisted page: drafted by an AI agent; not official canon.''
+{{AI-drafted}}
 
-Page status: Current development (commit to be added at publication)
+{{Provenance|status=Current development|commit=ffd7dc09470baa1b465126a2930aaf9d2949f0a4}}
 
 '''Copyrights''' explains who owns the content of Cimmeria Wiki and under what terms you may reuse it. Cimmeria Wiki is a fan project. It is not affiliated with or endorsed by the rights holders of Stargate Worlds or the Stargate franchise.
 
