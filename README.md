@@ -10,7 +10,7 @@ The public wiki for Stargate Worlds (SGW), kept as a repository: the page source
 - The provenance templates and Lua modules under `bundle/`, and the bundle build (`wikilib/bundle.py`).
 - The test stack, the `CimWikiGuard` MediaWiki extension, and the release and deploy templates.
 
-The live wiki runs from a separate deployment, not from this repository. The label lint before publish is planned per #86 (draft PR #95). The launch gates (the checks that must pass before public launch) and the proofs they need are tracked in [the design documents](https://github.com/SandboxServers/Cimmeria/tree/main/docs/analysis/sgw-wiki) in the Cimmeria repository. Work items and campaigns are tracked in [GitHub Issues](https://github.com/SandboxServers/cimmeria-wiki/issues) for this repository.
+The live wiki runs from a separate deployment, not from this repository. The launch gates (the checks that must pass before public launch) and the proofs they need are tracked in [the design documents](https://github.com/SandboxServers/Cimmeria/tree/main/docs/analysis/sgw-wiki) in the Cimmeria repository. Work items and campaigns are tracked in [GitHub Issues](https://github.com/SandboxServers/cimmeria-wiki/issues) for this repository.
 
 ## Layout
 
@@ -28,10 +28,10 @@ docs/
   runbooks/            README.md publish-page.md host-settings.md
   campaigns/           README.md
 tools/dev/             bootstrap.ps1 test.ps1
-tools/ci/              check_layout.py check_workflows.py check_evidence.py check_gates.py
+tools/ci/              check_layout.py check_workflows.py check_evidence.py check_gates.py check_labels.py
                        check-repo.ps1 test-hooks.ps1 test-check-repo.ps1
 tools/release/         check_promote.py
-wikilib/               page_files.py publish_runner.py publisher.py bundle.py mwapi.py
+wikilib/               page_files.py publish_runner.py publisher.py bundle.py mwapi.py label_lint.py
                        manifest.py canonical.py signing.py evidence.py stack.py review_mirror.py
 stack/                 compose.yaml compose.bucket.yaml versions.lock.json stack.ps1
   mediawiki/           Dockerfile LocalSettings.php LocalSettings.prod.php
@@ -53,6 +53,7 @@ evidence/gates/        README.md (prototype evidence goes to evidence/p0/ and ev
 | Create the venv | `pwsh -NoProfile -File tools/dev/bootstrap.ps1` |
 | Unit tests | `pwsh -NoProfile -File tools/dev/test.ps1 [-Pattern test_x*.py]` |
 | Lint (every `tools/ci/check_*.py`, `php -l` in Docker, `docker compose config -q`) | `pwsh -NoProfile -File tools/dev/test.ps1 -Lint` |
+| Label lint over `pages/`, offline (a heuristic floor, not a fact check or an approval) | `python tools/ci/check_labels.py [--pages DIR]` |
 | Contract tests (stack must be up; fails, never skips, if it is down) | `pwsh -NoProfile -File tools/dev/test.ps1 -Contract [-Pattern ...]` |
 | Stack, main commands | `pwsh -NoProfile -File stack/stack.ps1 fetch\|up\|accounts\|status\|down\|checkpoint <dir>\|restore <path> [-Overlay a,b] [-ComposeOverride <file>]` |
 | Runner: check pages, offline | `.venv\Scripts\python.exe -m wikilib.publish_runner check pages --pages pages` |
@@ -60,7 +61,7 @@ evidence/gates/        README.md (prototype evidence goes to evidence/p0/ and ev
 
 `test.ps1` prints a last line `test.ps1 status=<pass|fail> suite=<unit|lint|contract> ran=<n> failed=<n>` and exits non-zero on failure.
 
-The runner's `check` and `hash` commands run offline. Its `publish` command calls the publisher script (`wikilib/publisher.py`). Only a human runs `publish`, on the wiki host, with credentials from the host secret store. No agent runs it. See [docs/runbooks/publish-page.md](docs/runbooks/publish-page.md) before using any runner command.
+The runner's `check` and `hash` commands run offline. Its `publish` command calls the publisher script (`wikilib/publisher.py`). Before any login or network call, `publish` runs the label lint (`wikilib/label_lint.py`) on the page; a refusal is `labels:<code>`, and the lint is a floor, not a fact check or an approval. Only a human runs `publish`, on the wiki host, with credentials from the host secret store. No agent runs it. See [docs/runbooks/publish-page.md](docs/runbooks/publish-page.md) before using any runner command.
 
 ## Checks
 
