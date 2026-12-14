@@ -5,7 +5,13 @@ Each test targets one rule, so reverting that rule makes the named test fail.
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
+import io
+import json
 import re
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -195,6 +201,59 @@ class SentenceSplitTest(unittest.TestCase):
     def test_template_call_is_not_split(self) -> None:
         pieces = label_lint.sentences("A {{AI-drafted|type=lore}} b. c\n")
         self.assertEqual(len(pieces), 2)
+
+
+def _load_check_labels():
+    spec = importlib.util.spec_from_file_location("check_labels", ROOT / "tools" / "ci" / "check_labels.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+class CheckLabelsTreeTest(unittest.TestCase):
+    """Acceptance 1 and 7: tools/ci/check_labels.py walks pages/, prints one line per refusal, no text."""
+
+    SENTINEL = "ZZ-tree-sentinel original claim"
+
+    def tree(self, text: str, tiers: tuple[str, ...] = ()) -> Path:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "Project").mkdir()
+        (root / "Project" / "Probe.wiki").write_text(text, encoding="utf-8")
+        side = {"title": TITLE, "base_revid": None, "sources": sources(*tiers)}
+        (root / "Project" / "Probe.json").write_text(json.dumps(side), encoding="utf-8")
+        return root
+
+    def test_literal_status_line_is_reported_with_its_fix_note(self) -> None:
+        module = _load_check_labels()
+        problems, count = module.lint_tree(self.tree(LINT_LITERAL_TEXT))
+        self.assertEqual(count, 1)
+        self.assertEqual(problems, ["labels: Project/Probe.wiki: labels:status (style section 9)"])
+
+    def test_clean_page_has_no_problems(self) -> None:
+        module = _load_check_labels()
+        self.assertEqual(module.lint_tree(self.tree(GOOD, GOOD_TIERS))[0], [])
+
+    def test_main_exit_code_and_no_page_text_in_output(self) -> None:
+        module = _load_check_labels()
+        root = self.tree(LINT_LITERAL_TEXT + self.SENTINEL + "\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = module.main(["--pages", str(root)])
+        self.assertEqual(code, 1)
+        self.assertNotIn(self.SENTINEL, out.getvalue())
+        self.assertIn("check_labels status=fail pages=1 refusals=1", out.getvalue())
+
+    def test_unreadable_sidecar_is_a_refusal_line(self) -> None:
+        module = _load_check_labels()
+        root = self.tree(GOOD, GOOD_TIERS)
+        (root / "Project" / "Probe.json").write_text("{}", encoding="utf-8")
+        problems, _ = module.lint_tree(root)
+        self.assertEqual(problems, ["labels: Project/Probe.wiki: refused sidecar"])
+
+
+LINT_LITERAL_TEXT = "{{AI-drafted}}\nPage status: Cimmeria reconstruction\n"
 
 
 if __name__ == "__main__":
