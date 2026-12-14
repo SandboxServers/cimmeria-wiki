@@ -1,0 +1,11 @@
+{{#invoke:TypeInfobox|policyAndHelp}}<noinclude>
+Infobox for the Policy and help article type. The layout is docs/style/types/policy-and-help.md, section 5. The status banner is not drawn here: the page's own status call does that, and the page must agree with the infobox.
+
+* <code><nowiki>{{Infobox/Policy and help|status=Current development|commit=<40 hex>}}</nowiki></code>
+* <code>status</code>: required. Exactly <code>Current development</code>.
+* <code>commit</code>: required. 40 lowercase hex characters, the commit that the page names.
+* There is no <code>evidence</code> parameter on this type. Passing one shows "Unknown parameter: evidence".
+* A missing or invalid value shows a visible tag ("Unlabelled", "Commit missing", "Commit not 40 lowercase hex", "Status not allowed for this type") and adds the page to <code>Category:Pages with unlabelled provenance</code>. An unknown parameter shows "Unknown parameter: <name>" and does the same.
+
+Labels are not written here. They come from the provenance module, and the type subsets are named in the module with the layout section they come from. Source: <code>bundle/Template/Infobox/Policy_and_help.wikitext</code> in the repository. Change it by pull request only.
+</noinclude>
