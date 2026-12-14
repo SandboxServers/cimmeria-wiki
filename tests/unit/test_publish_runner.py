@@ -345,6 +345,13 @@ class LabelLintRunnerTest(RunnerCase):
         self.assertEqual(self.wiki.calls, [])
         self.assertEqual(self.urls, [])
 
+    def test_lint_runs_before_credentials_are_read(self) -> None:
+        # env={} has no URL and no credentials. A config error here would mean the credentials were read first.
+        code, line = self.publish(self.page(LINT_LITERAL), env={})
+        self.assertEqual((code, line["status"], line["reason"]), (2, "refused", "labels:status"))
+        self.assertEqual(self.wiki.calls, [])
+        self.assertEqual(self.urls, [])
+
     def test_check_reports_the_same_label_code(self) -> None:
         target = self.page(LINT_LITERAL)
         code, lines = run(["check", target, "--pages", str(self.root)], env={}, api_factory=self.factory)
