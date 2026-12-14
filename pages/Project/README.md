@@ -6,9 +6,9 @@ Files: `Privacy_policy`, `Copyrights`, `Terms_of_use`, `DMCA_notice`, `DMCA_coun
 
 ## Publishing
 
-The agent fence includes Project (4) and Help (12) since LR-11, so the text publishes through the publisher runner (`docs/runbooks/publish-page.md`) once the pull request is merged. The owner reviews the text in that pull request before merge; the runner neither checks nor records this review. Footer links for Terms need a `MediaWiki:` message in `bundle/`, not here.
+The agent fence includes Project (4) and Help (12) since LR-11. The text is published by a human through the publisher runner (`docs/runbooks/publish-page.md`) after the owner's review in the pull request (D16); the runner neither checks nor records this review. Footer links for Terms need a `MediaWiki:` message in `bundle/`, not here.
 
-Publish step: each page carries "Page status: Current development (commit to be added at publication)". The commit reference is filled by pull request before publishing, as `docs/style/labels.md` requires the commit to be named: replace the parenthetical with the commit in the `.wiki` file and merge that change first. The publisher and the runner do not add or substitute it at save time, so a page still holding the parenthetical must not be published.
+Publish step: each page carries "Page status: Current development (commit to be added at publication)". Under owner ruling D-74a-2, the commit named on a policy page is the commit of the repository state the page was checked against. The page pull request fills it in, as `docs/style/labels.md` requires the commit to be named: replace the parenthetical with that commit in the `.wiki` file and merge that change first. The publisher and the runner add and substitute nothing at save time, so a page still holding the parenthetical must not be published.
 
 ## Page notice and status label (owner ruling)
 
