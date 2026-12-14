@@ -50,12 +50,21 @@ class TreeCase(unittest.TestCase):
 
 
 class RealBundleTests(unittest.TestCase):
-    def test_real_bundle_holds_exactly_the_two_pages(self) -> None:
+    def test_real_bundle_holds_exactly_the_shipped_pages(self) -> None:
         data = json.loads(bundle.build_bytes(REAL_BUNDLE).decode("utf-8"))
         self.assertEqual(set(data), {"pages"})
-        self.assertEqual(set(data["pages"]), {"Module:ReviewMark", "Template:Reviewed"})
+        self.assertEqual(set(data["pages"]), {
+            "Module:ReviewMark",
+            "Module:Provenance",
+            "Template:Reviewed",
+            "Template:Provenance",
+            "Template:AI-drafted",
+        })
         for title, rel in (("Module:ReviewMark", "Module/ReviewMark.lua"),
-                           ("Template:Reviewed", "Template/Reviewed.wikitext")):
+                           ("Module:Provenance", "Module/Provenance.lua"),
+                           ("Template:Reviewed", "Template/Reviewed.wikitext"),
+                           ("Template:Provenance", "Template/Provenance.wikitext"),
+                           ("Template:AI-drafted", "Template/AI-drafted.wikitext")):
             self.assertEqual(data["pages"][title], (REAL_BUNDLE / rel).read_bytes().decode("utf-8"))
 
     def test_building_twice_gives_identical_bytes_and_digest(self) -> None:
