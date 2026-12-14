@@ -110,8 +110,8 @@ def _array_problems(code: list[str]) -> list[str]:
     return out
 
 
-# MediaWiki right names are long hyphenated words, not secrets. Listed by name so the token check stays strict.
-RIGHT_NAME_LITERALS = frozenset({"abusefilter-blocked-external-domains-log"})
+# MediaWiki right names and the core licence icon path are not secrets. Listed by name so the token check stays strict.
+RIGHT_NAME_LITERALS = frozenset({"abusefilter-blocked-external-domains-log", "/resources/assets/licenses/cc-by-sa.png"})
 
 
 def _literal_problems(code: list[str]) -> list[str]:
@@ -415,6 +415,52 @@ class ContainmentPlantedFixtures(unittest.TestCase):
         line = "$wgRevokePermissions['user'] = [ 'upload' => true ];"
         failures = _containment_failures(self.prod + line + "\n")
         self.assertIn(f"cannot model: {line}", failures)
+
+
+# LR-10 items 1-5: the final value of each setting in file order. $wgRightsPage stays unset (D-10b).
+LR10_FINAL_VALUES = {
+    "$wgRightsUrl": "'https://creativecommons.org/licenses/by-sa/4.0/'",
+    "$wgRightsText": "'Creative Commons Attribution-ShareAlike 4.0 International'",
+    "$wgRightsIcon": "'/resources/assets/licenses/cc-by-sa.png'",
+    "$wgEnableEmail": "false",
+    "$wgEnableUserEmail": "false",
+    "$wgCookieHttpOnly": "true",
+    "$wgCookieSameSite": "'Lax'",
+    "$wgDebugToolbar": "false",
+    "$wgShowDebug": "false",
+    "$wgDebugComments": "false",
+    "$wgDebugLogFile": "''",
+    "$wgDebugDumpSql": "false",
+    "$wgDefaultRobotPolicy": "'noindex,nofollow'",
+}
+SETTING_ASSIGN = re.compile(r"^(\$wg\w+)\s*=\s*(.*?);$")
+GETENV_NAME = re.compile(r"getenv\(\s*['\"]([^'\"]*)['\"]")
+
+
+def _final_values(code: list[str]) -> dict[str, str]:
+    """Right-hand side of each $wg assignment; the last one in file order wins."""
+    values: dict[str, str] = {}
+    for line in code:
+        m = SETTING_ASSIGN.match(line.strip())
+        if m:
+            values[m.group(1)] = m.group(2).strip()
+    return values
+
+
+class Lr10Settings(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.final = _final_values(_code_lines(PROD.read_text(encoding="utf-8")))
+
+    def test_lr10_final_values_and_rights_page_unset(self) -> None:
+        for name, expected in LR10_FINAL_VALUES.items():
+            with self.subTest(setting=name):
+                self.assertEqual(self.final.get(name), expected)
+        self.assertNotIn("$wgRightsPage", self.final)
+
+    def test_getenv_names_are_cimwiki_only(self) -> None:
+        names = GETENV_NAME.findall("\n".join(_code_lines(PROD.read_text(encoding="utf-8"))))
+        self.assertTrue(names and all(re.fullmatch(r"CIMWIKI_[A-Z0-9_]+", n) for n in names), names)
 
 
 class HostStubStatic(unittest.TestCase):
