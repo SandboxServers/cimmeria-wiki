@@ -91,6 +91,9 @@ function p.checkPolicyAndHelp(args)
 end
 
 -- Template arguments when called from a template; the invoke arguments when called on a page.
+-- Page-level #invoke with named arguments is probably unsupported: the frame may not carry them on a
+-- page. This is pending contract test 10 (tests/contract/test_bundle_infobox.py), which records the
+-- result. Do not rely on the page-level branch until test 10 says supported.
 local function argsOf(frame)
 	local parent = frame:getParent()
 	if parent ~= nil then
