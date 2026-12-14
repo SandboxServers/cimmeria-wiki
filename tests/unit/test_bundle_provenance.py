@@ -153,6 +153,15 @@ class RuleAndLuaText(unittest.TestCase):
         ):
             self.assertIn(line, text)
 
+    def test_status_and_tier_entry_points_are_exported(self):
+        # Spec interface: status(frame) and tier(frame) alongside main and aiNotice.
+        text = _lua()
+        for entry in ("function p.status(frame)", "function p.tier(frame)",
+                      "function p.main(frame)", "function p.aiNotice(frame)"):
+            self.assertIn(entry, text)
+        self.assertIn("if argsOf(frame).status == nil then", text)
+        self.assertIn("if args.tier == nil or args.status ~= nil then", text)
+
     def test_status_count_is_checked_before_the_value(self):
         body = _func_body(_lua(), "p.main(frame)")
         self.assertLess(body.index("if countStatusCall() > 1 then"),

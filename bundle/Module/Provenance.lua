@@ -143,6 +143,25 @@ function p.main(frame)
 	return unlabelledTier()
 end
 
+-- Entry point for the status banner alone (LR-54p infobox and #invoke:Provenance|status).
+-- A call without a status argument renders the Unlabelled banner and the tracking category.
+function p.status(frame)
+	if argsOf(frame).status == nil then
+		return unlabelledStatus()
+	end
+	return p.main(frame)
+end
+
+-- Entry point for the inline tier tag alone (#invoke:Provenance|tier).
+-- A call without a tier argument, or with a status argument, renders Unlabelled.
+function p.tier(frame)
+	local args = argsOf(frame)
+	if args.tier == nil or args.status ~= nil then
+		return unlabelledTier()
+	end
+	return p.main(frame)
+end
+
 -- Entry point for Template:AI-drafted. Only type=lore changes the wording.
 function p.aiNotice(frame)
 	local text = frame.args.type == 'lore' and AI_LORE_NOTICE or AI_NOTICE
