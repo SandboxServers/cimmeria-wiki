@@ -297,6 +297,20 @@ class LuaPinnedToRule(unittest.TestCase):
         text = TYPE_LUA.read_text(encoding="utf-8")
         self.assertLess(text.index("if needed then"), text.index("elseif spec.commit.format == 'hex40'"))
 
+    def test_commit_branch_is_pinned_to_the_rule(self):
+        # PageRule: an absent or empty commit is refused as missing when needed, and as a bad format
+        # when a non-nil empty commit is given and not needed (the Lua `elseif commit ~= nil` branch).
+        text = " ".join(TYPE_LUA.read_text(encoding="utf-8").split())
+        self.assertIn("if commit == nil or commit == '' then if needed then "
+                      "table.insert(problems, 'Commit missing') elseif commit ~= nil then "
+                      "table.insert(problems, 'Commit not 40 lowercase hex') end", text)
+
+    def test_requiredwhen_logic_is_pinned_to_the_rule(self):
+        # PageRule: needed = required, or requiredWhen is set and equals the status value.
+        text = " ".join(TYPE_LUA.read_text(encoding="utf-8").split())
+        self.assertIn("local needed = spec.commit.required or (spec.commit.requiredWhen ~= nil "
+                      "and status == spec.commit.requiredWhen)", text)
+
     def test_status_is_checked_before_the_type_subset(self):
         text = TYPE_LUA.read_text(encoding="utf-8")
         self.assertLess(text.index("Provenance.isStatus(status)"),
