@@ -138,6 +138,10 @@ class InfoboxNavboxTest(ContractTest):
                                       format="json")
         return [str(item.get("code")) for item in reply["query"]["skins"] if item.get("code")]
 
+    # Note: action=parse with useskin is weak per-skin evidence. It changes the skin option on the
+    # parse, but the parser output is the same markup in every skin; it does not prove the rows
+    # read correctly with each skin's CSS. Visual checks in each skin are a manual step.
+
     # cases
 
     def test_7_bundle_pages_installed_equal_bundle_output(self) -> None:
@@ -166,7 +170,10 @@ class InfoboxNavboxTest(ContractTest):
                 self.assertTrue(ok, name)
 
     def test_9_invalid_specimens_tracked_and_tagged_in_each_skin(self) -> None:
-        for skin in self._skins():
+        skins = self._skins()
+        # An empty list would make the loop below pass without checking any skin.
+        self.assertTrue(skins, "siteinfo returned no skins; the per-skin check would run nothing")
+        for skin in skins:
             for name, text, tag in INVALID:
                 with self.subTest(specimen=name, skin=skin):
                     parse = self._parse(text, skin)
