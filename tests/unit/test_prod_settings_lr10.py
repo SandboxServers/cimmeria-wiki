@@ -34,6 +34,27 @@ SETTING_ASSIGN = re.compile(r"^(\$wg\w+)\s*=\s*(.*?);$")
 GETENV_NAME = re.compile(r"getenv\(\s*['\"]([^'\"]*)['\"]")
 LR10_NAMES = frozenset(LR10_FINAL_VALUES) | {"$wgExemptFromUserRobotsControl"}
 GLOBALS_ACCESS = re.compile(r"(?i)\$GLOBALS\s*\[")
+GETENV_CALL = re.compile(r"\bgetenv\b(?:\s*\(([^()]*)\))?")
+CIMWIKI_ARG = re.compile(r"'CIMWIKI_[A-Z0-9_]+'")
+# The one allowed non-literal getenv: the required-env loop over the literal list below (LR-03).
+LOOP_HEAD = "foreach ( [ 'CIMWIKI_SERVER', 'CIMWIKI_SECRET_KEY', 'CIMWIKI_DB_PASSWORD' ] as $cimwikiRequiredEnv ) {"
+LOOP_CALL = "if ( (string)getenv( $cimwikiRequiredEnv ) === '' ) {"
+
+
+def _getenv_problems(code: list[str]) -> list[str]:
+    """Every getenv must be a bare call with a literal 'CIMWIKI_*' name, or the one allowed loop call."""
+    stripped = [line.strip() for line in code]
+    loop_ok = stripped.count(LOOP_HEAD) == 1 and stripped.count(LOOP_CALL) == 1
+    out = []
+    for line in code:
+        for m in GETENV_CALL.finditer(line):
+            arg = m.group(1)
+            if arg is not None and CIMWIKI_ARG.fullmatch(arg.strip()):
+                continue
+            if arg is not None and arg.strip() == "$cimwikiRequiredEnv" and loop_ok and line.strip() == LOOP_CALL:
+                continue
+            out.append(line.strip())
+    return out
 
 
 def _lr10_name_problems(code: list[str]) -> list[str]:
@@ -112,6 +133,35 @@ class Lr10NamePlantedFixtures(unittest.TestCase):
 
     def test_control_plain_assignment_passes(self) -> None:
         self.assertEqual(_lr10_name_problems(self.code + ["$cimwikiNote = 1;"]), [])
+
+
+class GetenvPlantedFixtures(unittest.TestCase):
+    def setUp(self) -> None:
+        self.code = _code_lines(PROD.read_text(encoding="utf-8"))
+
+    def test_every_getenv_in_the_prod_file_is_literal_or_the_loop_call(self) -> None:
+        self.assertEqual(_getenv_problems(self.code), [])
+
+    def test_control_literal_cimwiki_name_passes(self) -> None:
+        self.assertEqual(_getenv_problems(["$wgSecretKey = getenv( 'CIMWIKI_SECRET_KEY' ) ?: '';"]), [])
+
+    def test_variable_name_goes_red(self) -> None:
+        self.assertEqual(_getenv_problems(["$x = getenv( $name );"]), ["$x = getenv( $name );"])
+
+    def test_empty_call_goes_red(self) -> None:
+        self.assertEqual(len(_getenv_problems(["$x = getenv();"])), 1)
+
+    def test_bare_getenv_goes_red(self) -> None:
+        self.assertEqual(len(_getenv_problems(["$x = array_map( 'getenv', $names );"])), 1)
+
+    def test_concatenated_name_goes_red(self) -> None:
+        self.assertEqual(len(_getenv_problems(["$x = getenv( 'CIMWIKI_' . $suffix );"])), 1)
+
+    def test_non_cimwiki_literal_goes_red(self) -> None:
+        self.assertEqual(len(_getenv_problems(["$x = getenv( 'HOME' );"])), 1)
+
+    def test_duplicated_loop_call_goes_red(self) -> None:
+        self.assertGreaterEqual(len(_getenv_problems(self.code + [LOOP_CALL])), 1)
 
 
 if __name__ == "__main__":
