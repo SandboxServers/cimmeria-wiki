@@ -110,8 +110,8 @@ def _array_problems(code: list[str]) -> list[str]:
     return out
 
 
-# MediaWiki right names are long hyphenated words, not secrets. Listed by name so the token check stays strict.
-RIGHT_NAME_LITERALS = frozenset({"abusefilter-blocked-external-domains-log"})
+# MediaWiki right names and the core licence icon path are not secrets. Listed by name so the token check stays strict.
+RIGHT_NAME_LITERALS = frozenset({"abusefilter-blocked-external-domains-log", "/resources/assets/licenses/cc-by-sa.png"})
 
 
 def _literal_problems(code: list[str]) -> list[str]:

@@ -49,6 +49,26 @@ $wgAllowUserJs = false;
 if ( function_exists( 'header_remove' ) ) {
 	header_remove( 'X-Powered-By' );
 }
+## Public read-facing policy (LR-10): licence, email, cookies, debug output, robots.
+// Licence footer: CC BY-SA 4.0. The icon ships in the pinned image (resources/assets/licenses), and $wgScriptPath is ''.
+// $wgRightsPage stays unset until Project:Copyrights (LR-40) is published, then a one-line follow-up sets it (D-10b).
+$wgRightsUrl = 'https://creativecommons.org/licenses/by-sa/4.0/';
+$wgRightsText = 'Creative Commons Attribution-ShareAlike 4.0 International';
+$wgRightsIcon = '/resources/assets/licenses/cc-by-sa.png';
+// Email is off at launch (D9). No mail transport is configured.
+$wgEnableEmail = false;
+$wgEnableUserEmail = false;
+// Cookies are not readable by page scripts. Lax still sends the session cookie on the top-level redirect back from an OAuth provider (D3).
+$wgCookieHttpOnly = true;
+$wgCookieSameSite = 'Lax';
+// Debug output off for readers. Each name is in the config schema of the pinned 1.47 image.
+$wgDebugToolbar = false;
+$wgShowDebug = false;
+$wgDebugComments = false;
+$wgDebugLogFile = '';
+$wgDebugDumpSql = false;
+// noindex until LR-99 removes it (D-10d). Needed before any AI page goes live; this file survives the LR-91 stub swap.
+$wgDefaultRobotPolicy = 'noindex,nofollow';
 $wgSecretKey = getenv( 'CIMWIKI_SECRET_KEY' ) ?: '';
 $wgDBtype = 'mysql';
 $wgDBserver = 'db';
@@ -93,6 +113,9 @@ $wgExtraNamespaces[3022] = 'Record';
 $wgExtraNamespaces[3023] = 'Record_talk';
 $wgExtraNamespaces[3024] = 'Review';
 $wgExtraNamespaces[3025] = 'Review_talk';
+// Robots (LR-10 B1): __INDEX__ and __NOINDEX__ in a page cannot override the site robot policy above.
+// The list covers core namespaces 0-15, 828, 829 and every namespace added above, so no page can opt out of noindex.
+$wgExemptFromUserRobotsControl = array_merge( range( 0, 15 ), [ 828, 829 ], array_keys( $wgExtraNamespaces ) );
 
 ## Protection by namespace (C3). Content namespaces stay open to anyone who can edit.
 $wgNamespaceProtection[NS_MEDIAWIKI] = [ 'editinterface' ];
