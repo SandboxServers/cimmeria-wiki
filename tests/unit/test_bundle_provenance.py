@@ -30,6 +30,17 @@ def _lua() -> str:
     return LUA.read_text(encoding="utf-8")
 
 
+# The only folders a bundle may hold: Module/, Template/ and the one Template/Infobox/ subfolder
+# (LR-54p). Nothing deeper, no other subfolder, no file at the bundle root.
+ALLOWED_BUNDLE_DIRS = ("Module", "Template", "Template/Infobox")
+
+
+def _stray_bundle_files(root: Path) -> list[Path]:
+    """Files under `root` whose folder is not one of ALLOWED_BUNDLE_DIRS."""
+    allowed = {(root / d).resolve() for d in ALLOWED_BUNDLE_DIRS}
+    return [p for p in root.rglob("*") if p.is_file() and p.parent.resolve() not in allowed]
+
+
 def _md_column(md: str, heading: str, index: int) -> list[str]:
     """Cell `index` (0 = first column) of each body row of the table under `heading`."""
     start = md.index(heading)
@@ -261,9 +272,21 @@ class FilesAndLayout(unittest.TestCase):
         for path in self.FILES:
             self.assertTrue(path.is_file(), path)
             self.assertIn(path.parent.name, ("Template", "Module"), path)
-        for path in BUNDLE.rglob("*"):
-            if path.is_file():
-                self.assertIn(path.parent.name, ("Template", "Module"), path)
+        self.assertEqual(_stray_bundle_files(BUNDLE), [])
+
+    def test_other_subfolder_is_refused(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in ("Template/Infobox/A.wikitext", "Module/B.lua", "Template/Other/C.wikitext",
+                        "Template/Infobox/Deep/D.wikitext", "Stray.txt"):
+                target = root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("x", encoding="utf-8")
+            bad = sorted(p.relative_to(root).as_posix() for p in _stray_bundle_files(root))
+            self.assertEqual(bad, ["Stray.txt", "Template/Infobox/Deep/D.wikitext",
+                                   "Template/Other/C.wikitext"])
 
     def test_no_write_or_bucket_calls(self):
         text = _lua()
