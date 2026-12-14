@@ -5,6 +5,7 @@ Reads the production settings file through the helpers in test_prod_settings. No
 
 from __future__ import annotations
 
+import re
 import unittest
 
 from tests.unit.test_prod_settings import PROD, _code_lines
@@ -13,10 +14,54 @@ from tests.unit.test_prod_settings import PROD, _code_lines
 EXEMPTION_LINE = "$wgExemptFromUserRobotsControl = array_merge( range( 0, 15 ), [ 828, 829 ], array_keys( $wgExtraNamespaces ) );"
 LAST_NAMESPACE_LINE = "$wgExtraNamespaces[3025] = 'Review_talk';"
 
+# LR-10 items 1-5: the final value of each setting in file order. $wgRightsPage stays unset (D-10b).
+LR10_FINAL_VALUES = {
+    "$wgRightsUrl": "'https://creativecommons.org/licenses/by-sa/4.0/'",
+    "$wgRightsText": "'Creative Commons Attribution-ShareAlike 4.0 International'",
+    "$wgRightsIcon": "'/resources/assets/licenses/cc-by-sa.png'",
+    "$wgEnableEmail": "false",
+    "$wgEnableUserEmail": "false",
+    "$wgCookieHttpOnly": "true",
+    "$wgCookieSameSite": "'Lax'",
+    "$wgDebugToolbar": "false",
+    "$wgShowDebug": "false",
+    "$wgDebugComments": "false",
+    "$wgDebugLogFile": "''",
+    "$wgDebugDumpSql": "false",
+    "$wgDefaultRobotPolicy": "'noindex,nofollow'",
+}
+SETTING_ASSIGN = re.compile(r"^(\$wg\w+)\s*=\s*(.*?);$")
+GETENV_NAME = re.compile(r"getenv\(\s*['\"]([^'\"]*)['\"]")
 
-class Lr10RobotsExemption(unittest.TestCase):
-    def test_exemption_is_set_once_after_the_namespaces_block(self) -> None:
-        code = [line.strip() for line in _code_lines(PROD.read_text(encoding="utf-8"))]
+
+def _final_values(code: list[str]) -> dict[str, str]:
+    """Right-hand side of each $wg assignment; the last one in file order wins."""
+    values: dict[str, str] = {}
+    for line in code:
+        m = SETTING_ASSIGN.match(line.strip())
+        if m:
+            values[m.group(1)] = m.group(2).strip()
+    return values
+
+
+class Lr10Settings(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.code = _code_lines(PROD.read_text(encoding="utf-8"))
+        cls.final = _final_values(cls.code)
+
+    def test_lr10_final_values_and_rights_page_unset(self) -> None:
+        for name, expected in LR10_FINAL_VALUES.items():
+            with self.subTest(setting=name):
+                self.assertEqual(self.final.get(name), expected)
+        self.assertNotIn("$wgRightsPage", self.final)
+
+    def test_getenv_names_are_cimwiki_only(self) -> None:
+        names = GETENV_NAME.findall("\n".join(self.code))
+        self.assertTrue(names and all(re.fullmatch(r"CIMWIKI_[A-Z0-9_]+", n) for n in names), names)
+
+    def test_robots_exemption_is_set_once_after_the_namespaces_block(self) -> None:
+        code = [line.strip() for line in self.code]
         self.assertEqual(code.count(EXEMPTION_LINE), 1)
         self.assertGreater(code.index(EXEMPTION_LINE), code.index(LAST_NAMESPACE_LINE))
 
