@@ -60,6 +60,8 @@ Agent-written pages carry an AI-assisted notice. Every agent edit carries the `c
 
 Order: hatnote, status banner, infobox, lead, body, See also, References, navbox, categories. The lead bolds the title once, says what the subject is, then gives its tier. Omit empty sections. Each page shows exactly one page status label ([labels.md](labels.md)); the labels are approved under D17 on 2026-12-12, and changes need owner approval.
 
+Article-type layout pages for the pilot types are in [types/](types/README.md). The names in them are an interface; changes go through the LR-52 and LR-54p reviewers.
+
 ## 10. Process
 
 Style changes are proposed in an issue or pull request to this directory and adopted by consensus. The label vocabulary was approved under D17 on 2026-12-12; changes to it need owner approval.
