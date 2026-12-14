@@ -18,6 +18,7 @@ Pure functions only: no network, no file access, no writes.
 
 from __future__ import annotations
 
+import bisect
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -51,7 +52,10 @@ _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _RELEASE = re.compile(r"\bv\d+(?:\.\d+)+\b|\brelease\s+v?\d[\w.\-]*", re.I)
 _HEDGE = re.compile(r"\b(?:currently|recently)\b", re.I)
 _SEED_WORDS = re.compile(r"\b(?:original|retail|shipped|2009)\b|\bgame['’]s own data\b", re.I)
-_SPLIT_MARKS = (".", "?", "!")
+_BLOCK_START = frozenset("*#:;=!|")
+_ABBREVIATIONS = frozenset({"i.e", "e.g", "etc", "vs", "cf", "approx", "ca", "no", "fig", "dr", "mr", "mrs", "ms", "st"})
+_SENTENCE_END = re.compile(r"[.?!] ")
+_TAIL_WORD = re.compile(r"[A-Za-z](?:\.?[A-Za-z])*$")
 
 
 @dataclass(frozen=True)
@@ -135,16 +139,22 @@ def _without_templates(text: str) -> str:
     return text
 
 
-def _protected(text: str) -> list[bool]:
-    """True for each index inside a template call or a ref block. Sentences are never split there."""
-    mask = [False] * len(text)
-    for start, end, _ in _spans(text):
-        for index in range(start, end):
-            mask[index] = True
-    for match in _REF.finditer(text):
-        for index in range(match.start(), match.end()):
-            mask[index] = True
-    return mask
+class _Covered:
+    """Disjoint character intervals (template calls and ref blocks) for logarithmic membership tests."""
+
+    def __init__(self, intervals: Sequence[tuple[int, int]]) -> None:
+        merged: list[list[int]] = []
+        for start, end in sorted(intervals):
+            if merged and start <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], end)
+            else:
+                merged.append([start, end])
+        self._starts = [start for start, _ in merged]
+        self._ends = [end for _, end in merged]
+
+    def __contains__(self, index: int) -> bool:
+        k = bisect.bisect_right(self._starts, index) - 1
+        return k >= 0 and index < self._ends[k]
 
 
 def _after_labels(text: str, cut: int, spans: Mapping[int, int]) -> int:
@@ -156,27 +166,72 @@ def _after_labels(text: str, cut: int, spans: Mapping[int, int]) -> int:
         cut = spans[pos]
 
 
-def sentences(text: str) -> list[str]:
-    """The heuristic sentence pieces of a page body (see the module docstring)."""
-    mask = _protected(text)
-    spans = {start: end for start, end, _ in _spans(text)}
-    cuts: list[int] = []
-    for i, char in enumerate(text):
-        if mask[i]:
+def _is_abbreviation(text: str, index: int) -> bool:
+    """True when the word ending just before text[index] is an abbreviation such as "i.e" or a lone initial."""
+    tail = _TAIL_WORD.search(text, max(0, index - 16), index)
+    if tail is None:
+        return False
+    word = tail.group()
+    return word.lower() in _ABBREVIATIONS or (len(word) == 1 and word.isupper())
+
+
+def _paragraphs(text: str) -> list[list[str]]:
+    """Paragraphs of heuristic sentence pieces. A blank line or a list, heading or table line starts a
+    paragraph; a single newline does not. Cuts never fall inside a template call or a ref block."""
+    spans = _spans(text)
+    covered = _Covered([*((start, end) for start, end, _ in spans), *(match.span() for match in _REF.finditer(text))])
+    ends = {start: end for start, end, _ in spans}
+    block: set[int] = set()
+    cuts: set[int] = set()
+    line_start = 0
+    while True:
+        line_end = text.find("\n", line_start)
+        line_end = len(text) if line_end < 0 else line_end
+        line = text[line_start:line_end]
+        if line_start not in covered:
+            if not line.strip() or line[:1] in _BLOCK_START or line.startswith("{|"):
+                block.add(line_start)
+            stripped = line.rstrip()
+            if line.startswith("=") and len(stripped) > 1 and stripped.endswith("="):
+                block.add(min(line_end + 1, len(text)))
+        if line_end >= len(text):
+            break
+        line_start = line_end + 1
+    for match in _SENTENCE_END.finditer(text):
+        if match.start() in covered or _is_abbreviation(text, match.start()):
             continue
-        if char == "\n":
-            cut = i + 1
-        elif char in _SPLIT_MARKS and text[i + 1:i + 2] == " " and not mask[i + 1]:
-            cut = i + 2
-        else:
-            continue
-        cuts.append(_after_labels(text, cut, spans))
-    pieces: list[str] = []
+        cuts.add(_after_labels(text, match.end(), ends))
+    paragraphs: list[list[str]] = [[]]
     start = 0
-    for cut in [*cuts, len(text)]:
-        pieces.append(text[start:cut])
-        start = cut
-    return [piece for piece in pieces if piece.strip()]
+    for point in [*sorted(cuts | block), len(text)]:
+        if point <= start:
+            continue
+        if start in block and start:
+            paragraphs.append([])
+        piece = text[start:point]
+        if piece.strip():
+            paragraphs[-1].append(piece)
+        start = point
+    return paragraphs
+
+
+def sentences(text: str) -> list[str]:
+    """The heuristic sentence pieces of a page body, paragraph by paragraph (see the module docstring)."""
+    return [piece for paragraph in _paragraphs(text) for piece in paragraph]
+
+
+def _groups(text: str) -> list[str]:
+    """Each labelled group: the unlabelled pieces of a paragraph plus the piece that carries a tier label.
+    Unlabelled pieces are attributed to the next label in their paragraph; trailing ones are not checked."""
+    groups: list[str] = []
+    for paragraph in _paragraphs(text):
+        pending: list[str] = []
+        for piece in paragraph:
+            pending.append(piece)
+            if _tiers(calls(piece)):
+                groups.append("".join(pending))
+                pending = []
+    return groups
 
 
 def _tiers(found: Sequence[Call]) -> list[str]:
@@ -226,13 +281,13 @@ def lint_page(title: str, text: str, sources: Sequence[Mapping[str, object]] = (
         failed.add("unlabelled")
     if text_tiers - source_tiers:
         failed.add("uncited")
-    for sentence in sentences(body):
-        tiers = _tiers(calls(sentence))
-        plain = _without_templates(sentence)
+    for group in _groups(body):
+        tiers = _tiers(calls(group))
+        plain = _without_templates(group)
         if SEED_TIER in tiers and _SEED_WORDS.search(plain):
             failed.add("seed-wording")
         if EMULATOR_TIER in tiers:
-            dated = _DATE.search(sentence) or _RELEASE.search(sentence)
+            dated = _DATE.search(group) or _RELEASE.search(group)
             if _HEDGE.search(plain) or not dated:
                 failed.add("undated")
     if not _lore_ok(title, headings, found):

@@ -142,6 +142,30 @@ class SeedWordingRuleTest(unittest.TestCase):
         self.assertEqual(codes(text), [])
 
 
+class SeedSplitTest(unittest.TestCase):
+    """Review fix 1: a single newline is not a sentence break, "i.e." does not split, and an unlabelled
+    piece is attributed to the next label in its paragraph; a blank line ends the paragraph."""
+
+    def seed(self, body: str) -> list[str]:
+        return codes(NOTICE + STATUS + body, ("Seed data",))
+
+    def test_single_newline_does_not_end_a_sentence(self) -> None:
+        text = "The original\nseed row holds 12. {{Provenance|tier=Seed data}}\n"
+        self.assertEqual(self.seed(text), ["seed-wording"])
+
+    def test_i_e_abbreviation_does_not_split(self) -> None:
+        text = "Original data, i.e. the seed value 12. {{Provenance|tier=Seed data}}\n"
+        self.assertEqual(self.seed(text), ["seed-wording"])
+
+    def test_unlabelled_piece_is_attributed_to_the_next_label(self) -> None:
+        self.assertEqual(self.seed("The original claim. Another point. {{Provenance|tier=Seed data}}\n"),
+                         ["seed-wording"])
+
+    def test_blank_line_starts_a_new_paragraph(self) -> None:
+        text = "The original claim.\n\nThe seed row holds 12. {{Provenance|tier=Seed data}}\n"
+        self.assertEqual(self.seed(text), [])
+
+
 class UndatedRuleTest(unittest.TestCase):
     def test_emulator_sentence_with_date_passes(self) -> None:
         self.assertEqual(codes(GOOD), [])
