@@ -1,0 +1,14 @@
+{{#invoke:Provenance|main}}<noinclude>
+Shows the page status banner, or an inline tier tag after a sentence. Labels are matched exactly.
+
+* <code><nowiki>{{Provenance|status=<label>}}</nowiki></code>: the page status banner, once per page. <code>label</code> is exactly one of the four page status labels in <code>docs/style/labels.md</code>. Optional <code>commit=</code> (40 hex) is shown for "Current development". Optional <code>tag=</code> and <code>evidence=</code> are shown for "Released and validated".
+* <code><nowiki>{{Provenance|tier=<label>}}</nowiki></code>: an inline tier tag, for example "(Seed data)". <code>label</code> is exactly one of the five tier labels.
+* A missing, empty or unknown <code>status</code> or <code>tier</code> shows "Unlabelled" and adds the page to <code>Category:Pages with unlabelled provenance</code>.
+* A second <code>status</code> call on one page shows "More than one page status" and adds the same category.
+* A call that gives both <code>status</code> and <code>tier</code> shows "Unlabelled".
+* A page that calls no provenance template is caught before publish by a lint check, not by this template.
+
+Every state carries text; colour is never the only signal. The banner is not a publishing gate and does not verify any fact.
+
+Source: <code>bundle/Template/Provenance.wikitext</code> in the repository. Change it by pull request only.
+</noinclude>

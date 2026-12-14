@@ -1,0 +1,10 @@
+{{#invoke:Provenance|aiNotice|type={{{type|}}}}}<noinclude>
+Shows the AI-assisted notice (style guide section 8). It says who wrote the text. It is distinct from the Reviewed template, which says whether a human patrolled this revision. Neither is an approval.
+
+* <code><nowiki>{{AI-drafted}}</nowiki></code>: "AI-assisted page: drafted by an AI agent; not official canon."
+* <code><nowiki>{{AI-drafted|type=lore}}</nowiki></code>: "Community or agent synthesis: written by an AI agent; not official canon." Use it on agent-written lore pages.
+
+The wording is owner-ruled (D-52a) and is shown byte for byte. Any other <code>type</code> value shows the standard notice.
+
+Source: <code>bundle/Template/AI-drafted.wikitext</code> in the repository. Change it by pull request only.
+</noinclude>
