@@ -32,6 +32,23 @@ LR10_FINAL_VALUES = {
 }
 SETTING_ASSIGN = re.compile(r"^(\$wg\w+)\s*=\s*(.*?);$")
 GETENV_NAME = re.compile(r"getenv\(\s*['\"]([^'\"]*)['\"]")
+LR10_NAMES = frozenset(LR10_FINAL_VALUES) | {"$wgExemptFromUserRobotsControl"}
+GLOBALS_ACCESS = re.compile(r"(?i)\$GLOBALS\s*\[")
+
+
+def _lr10_name_problems(code: list[str]) -> list[str]:
+    """Each LR-10 setting name must occur exactly once in code, as a plain one-statement assignment."""
+    joined = "\n".join(code)
+    out = []
+    for name in sorted(LR10_NAMES):
+        pat = re.compile(re.escape(name) + r"(?!\w)")
+        if len(pat.findall(joined)) != 1:
+            out.append(name)
+            continue
+        line = next(line.strip() for line in code if pat.search(line))
+        if re.fullmatch(re.escape(name) + r"\s*=(?!=)[^;]*;", line) is None:
+            out.append(name)
+    return out
 
 
 def _final_values(code: list[str]) -> dict[str, str]:
@@ -64,6 +81,37 @@ class Lr10Settings(unittest.TestCase):
         code = [line.strip() for line in self.code]
         self.assertEqual(code.count(EXEMPTION_LINE), 1)
         self.assertGreater(code.index(EXEMPTION_LINE), code.index(LAST_NAMESPACE_LINE))
+
+    def test_each_lr10_name_is_one_plain_assignment_line(self) -> None:
+        self.assertEqual(_lr10_name_problems(self.code), [])
+
+    def test_no_globals_array_in_the_file(self) -> None:
+        self.assertIsNone(GLOBALS_ACCESS.search(PROD.read_text(encoding="utf-8")))
+
+
+class Lr10NamePlantedFixtures(unittest.TestCase):
+    def setUp(self) -> None:
+        self.code = _code_lines(PROD.read_text(encoding="utf-8"))
+
+    def test_second_assignment_of_an_lr10_name_goes_red(self) -> None:
+        self.assertIn("$wgShowDebug", _lr10_name_problems(self.code + ["$wgShowDebug = true;"]))
+
+    def test_assignment_inside_a_block_goes_red(self) -> None:
+        self.assertIn("$wgEnableEmail", _lr10_name_problems(self.code + ["if ( true ) { $wgEnableEmail = true; }"]))
+
+    def test_two_assignments_on_one_line_go_red(self) -> None:
+        line = "$wgEnableEmail = false; $wgEnableEmail = true;"
+        self.assertIn("$wgEnableEmail", _lr10_name_problems(self.code + [line]))
+
+    def test_read_of_an_lr10_name_goes_red(self) -> None:
+        self.assertIn("$wgShowDebug", _lr10_name_problems(self.code + ["$cimwikiX = $wgShowDebug;"]))
+
+    def test_globals_access_goes_red(self) -> None:
+        self.assertIsNotNone(GLOBALS_ACCESS.search("$GLOBALS['wgShowDebug'] = true;"))
+        self.assertIsNotNone(GLOBALS_ACCESS.search("$GLOBALS [ 'wgShowDebug' ] = true;"))
+
+    def test_control_plain_assignment_passes(self) -> None:
+        self.assertEqual(_lr10_name_problems(self.code + ["$cimwikiNote = 1;"]), [])
 
 
 if __name__ == "__main__":
