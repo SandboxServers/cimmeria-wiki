@@ -275,6 +275,67 @@ class LoreRuleTest(unittest.TestCase):
         self.assertEqual(codes(text), ["lore"])
 
 
+class HeadingFormTest(unittest.TestCase):
+    """Review fix 7: the lore heading and the first-heading position read every heading form a reader sees:
+    doubled spaces, inline markup, wiki links, the asymmetric "== X =" form and <hN> headings. One fixture per case."""
+
+    SYNTH = "Community or agent synthesis"
+
+    def lore(self, heading: str) -> list[str]:
+        return codes(GOOD + heading + "An idea.\n")
+
+    def test_doubled_spaces_in_synthesis_heading_refuse(self) -> None:
+        self.assertEqual(self.lore("==  Community  or   agent synthesis  ==\n"), ["lore"])
+
+    def test_quote_markup_in_synthesis_heading_refuses(self) -> None:
+        self.assertEqual(self.lore("== Community or ''agent'' synthesis ==\n"), ["lore"])
+
+    def test_wiki_link_in_synthesis_heading_refuses(self) -> None:
+        self.assertEqual(self.lore("== Community or [[Agent|agent]] synthesis ==\n"), ["lore"])
+
+    def test_span_in_synthesis_heading_refuses(self) -> None:
+        self.assertEqual(self.lore("== Community or <span>agent</span> synthesis ==\n"), ["lore"])
+
+    def test_asymmetric_synthesis_heading_refuses(self) -> None:
+        self.assertEqual(self.lore("== Community or agent synthesis =\n"), ["lore"])
+
+    def test_asymmetric_deeper_synthesis_heading_refuses(self) -> None:
+        self.assertEqual(self.lore("=== Community or agent synthesis ==\n"), ["lore"])
+
+    def test_html_synthesis_heading_refuses(self) -> None:
+        self.assertEqual(self.lore("<h2>Community or agent synthesis</h2>\n"), ["lore"])
+
+    def test_synthesis_heading_with_banner_passes(self) -> None:
+        text = NOTICE.replace("}}", "|type=lore}}") + STATUS + ARCHIVE + SEED + EMULATOR
+        text += "<h2>Community  or agent synthesis</h2>\nAn idea.\n"
+        self.assertEqual(codes(text), [])
+
+    def test_other_heading_text_does_not_refuse(self) -> None:
+        self.assertEqual(self.lore("== Community or agent synthesis notes and more ==\n"), [])
+
+    def test_asymmetric_heading_before_status_refuses(self) -> None:
+        text = NOTICE + "== Heading =\n" + STATUS + ARCHIVE + SEED + EMULATOR
+        self.assertEqual(codes(text), ["status"])
+
+    def test_asymmetric_heading_before_notice_refuses(self) -> None:
+        text = STATUS + "== Heading =\n" + NOTICE + ARCHIVE + SEED + EMULATOR
+        self.assertEqual(codes(text), ["notice"])
+
+    def test_html_heading_before_status_refuses(self) -> None:
+        text = NOTICE + "<h2>Heading</h2>\n" + STATUS + ARCHIVE + SEED + EMULATOR
+        self.assertEqual(codes(text), ["status"])
+
+    def test_html_heading_before_notice_refuses(self) -> None:
+        text = STATUS + "<h3>Heading</h3>\n" + NOTICE + ARCHIVE + SEED + EMULATOR
+        self.assertEqual(codes(text), ["notice"])
+
+    def test_labels_before_asymmetric_and_html_headings_pass(self) -> None:
+        self.assertEqual(codes(GOOD + "== Heading =\nText.\n<h2>More</h2>\n"), [])
+
+    def test_unclosed_html_opener_stays_linear_and_refuses_nothing(self) -> None:
+        self.assertEqual(codes(GOOD + "<h2>" * 2000 + "\n"), [])
+
+
 class CommentAndInjectionTest(unittest.TestCase):
     """Acceptance 4 and D-56b: text that claims an exemption, or carries a fake block, gets the same verdict."""
 

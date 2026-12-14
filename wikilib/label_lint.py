@@ -31,7 +31,7 @@ import bisect
 import html
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
 
 # Label lists. tests/unit/test_label_lint.py pins them to docs/style/labels.md.
@@ -68,7 +68,10 @@ _LOOKALIKES = {
 }
 _CONFUSABLES = str.maketrans(_LOOKALIKES)
 _GAP = re.compile(r"[ \t]*")
-_HEADING = re.compile(r"^(={1,6})(.*)\1[ \t]*$", re.M)
+_HTML_HEADING = re.compile(r"<h[1-6]\b[^>\n]{0,200}>", re.I)
+_HTML_HEADING_CLOSE = re.compile(r"</h[1-6]", re.I)
+_HEADING_TEXT_LIMIT = 300
+_LINK = re.compile(r"\[\[(?:[^\[\]|\n]*\|)?([^\[\]|\n]*)\]\]")
 _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _RELEASE = re.compile(r"\bv\d+(?:\.\d+)+\b|\brelease\s+v?\d[\w.\-]*", re.I)
 _HEDGE = re.compile(r"\b(?:currently|recently)\b", re.I)
@@ -370,7 +373,40 @@ def _notice_ok(found: Sequence[Call], first_heading: int | None) -> bool:
     return len(notices) == 1 and (first_heading is None or notices[0].start < first_heading)
 
 
-def _lore_ok(title: str, headings: Sequence[str], found: Sequence[Call]) -> bool:
+def _heading_key(raw: str) -> str:
+    """The heading text as a reader sees it, for the lore check: normalised, wiki links reduced to their label,
+    spaces collapsed, the extra '=' of an asymmetric heading removed, casefolded. Empty when there is no text."""
+    text = _LINK.sub(r"\1", normalise(raw))
+    return " ".join(text.split()).strip(" =").casefold()
+
+
+def _headings(body: str) -> list[tuple[int, str]]:
+    """(offset, key) for each heading with text, in page order (not sorted). A wiki heading is a line that starts
+    and ends with '='; its level is the shorter run, capped at 6, and any extra '=' stay in the text, as MediaWiki
+    renders them, so "== X =" is a heading. An HTML heading is an <hN> opener, and its text runs to the next
+    </hN> on the same line, read at most _HEADING_TEXT_LIMIT characters on. Linear in the page length."""
+    found: list[tuple[int, str]] = []
+    offset = 0
+    for line in body.split("\n"):
+        stripped = line.rstrip(" \t")
+        if len(stripped) > 1 and stripped[0] == "=" and stripped.endswith("="):
+            lead = len(stripped) - len(stripped.lstrip("="))
+            trail = len(stripped) - len(stripped.rstrip("="))
+            level = min(lead, trail, 6)
+            key = _heading_key(stripped[level:len(stripped) - level])
+            if key:
+                found.append((offset, key))
+        for match in _HTML_HEADING.finditer(line):
+            rest = line[match.end():match.end() + _HEADING_TEXT_LIMIT]
+            closer = _HTML_HEADING_CLOSE.search(rest)
+            key = _heading_key(rest[:closer.start()] if closer else rest)
+            if key:
+                found.append((offset + match.start(), key))
+        offset += len(line) + 1
+    return found
+
+
+def _lore_ok(title: str, headings: Container[str], found: Sequence[Call]) -> bool:
     is_lore = title.strip().casefold().startswith(LORE_TITLE_PREFIX)
     if not (is_lore or LORE_HEADING in headings):
         return True
@@ -404,9 +440,9 @@ def lint_page(title: str, text: str, sources: Sequence[Mapping[str, object]] = (
 def _lint(title: str, text: str, sources: Sequence[Mapping[str, object]]) -> list[str]:
     body = _without_masked(_strip_comments(text.replace("\r\n", "\n")))
     found = calls(body)
-    heading_matches = [match for match in _HEADING.finditer(body) if match.group(2)]
-    first_heading = heading_matches[0].start() if heading_matches else None
-    headings = [normalise(match.group(2)).strip().casefold() for match in heading_matches]
+    heading_list = _headings(body)
+    first_heading = min((offset for offset, _ in heading_list), default=None)
+    headings = {key for _, key in heading_list}
     failed: set[str] = set()
     if not _status_ok(found, first_heading):
         failed.add("status")
