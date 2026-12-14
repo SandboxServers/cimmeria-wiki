@@ -41,6 +41,8 @@ Only a human runs the `publish` subcommand. No agent runs it, sets, reads or inh
 - `api:<code>`: MediaWiki refused the save. Read the code. Do not retry in a loop.
 - `labels:<code>`: the label lint (LR-56, `wikilib/label_lint.py`) refused the page before any network call. `<code>` is one of `status`, `notice`, `unlabelled`, `uncited`, `seed-wording`, `undated` or `lore`, and the matching fix note is in `docs/style/labels.md`. Fix the page text by pull request (reword the sentence; an exemption marker in the page is ignored) and start again from step 1. The lint is a floor: a pass is not a fact check, a style review or an approval.
 
+The label lint reads at most 40 levels of nested templates. A page nested deeper than that is refused as `labels:unlabelled`, because its labels cannot be read reliably; reduce the nesting in the page and start again from step 1. An element that is opened and never closed, such as `<nowiki>` or `<pre>`, is treated as literal text, as MediaWiki does, so the text after it is checked as prose. An unterminated `<!--` comment runs to the end of the page, so labels after it do not count.
+
 ## Known limitation: secret-shaped names
 
 The runner refuses any argument whose text contains `passw`, `secret`, `cookie`, `token`, `api_key` or `bot_pass` (case-insensitive; `-` or nothing may replace `_`). The check runs on every argument, including the page path. So this runner cannot publish a page whose file name contains one of those words, for example `Password_reset` or `Login_tokens`. Such a page is refused with `args` before any network call. This is a known limitation, not a bug to work around: do not rename the page to get past it without an owner decision, and do not weaken the check.
