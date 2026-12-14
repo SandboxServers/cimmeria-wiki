@@ -29,7 +29,7 @@ Drafters write text under `pages/`. A human publishes it through the runner, as 
 - Exactly the keys `title`, `base_revid` and `sources`, with `expected_sha256` optional. Any other key is refused (`sidecar`), including any approval, sign-off, reviewer or signature field. None exists. (`ALLOWED_KEYS`, `parse_sidecar`)
 - `title`: a non-empty string, and authoritative. It must match the title mapped from the path, after spaces and underscores are treated alike, runs of spacing are collapsed, and the first letter of the namespace and of the title is upper case (`title`). (`normalize_title`, `load_page`)
 - `base_revid`: an integer greater than 0, or `null` for a page that does not yet exist (`sidecar`). A boolean is not an integer here. (`parse_sidecar`)
-- `sources`: a list, which may be empty. Each entry has exactly the keys `repo`, `commit`, `path` and `tier` (`sidecar`). `repo` and `path` are non-empty strings. `commit` is 40 lowercase hex characters. `tier` is exactly one of the five labels in `docs/style/labels.md`: `2009 design`, `Client data`, `RE finding`, `Emulator behaviour`, `Seed data`. (`_check_source`, `TIERS`)
+- `sources`: a list, which may be empty. Each entry has exactly the keys `repo`, `commit`, `path` and `tier` (`sidecar`). `repo` and `path` are non-empty strings. `commit` is 40 lowercase hex characters. `tier` is exactly one of the five tier labels in `docs/style/labels.md`, spelled as there. The label text is not repeated here. (`_check_source`, `TIERS`)
 - `expected_sha256`, when present, is 64 lowercase hex characters (`sidecar`). When it is present the runner refuses (`hash`) a file whose normalized text hashes to another value. (`check_content`)
 
 ## Hash and base revision
