@@ -11,7 +11,11 @@ commented-out text has no effect and an exemption written in a page has no effec
 
 Sentences are split on ". ", "? ", "! " and line ends outside template calls and <ref> blocks. That
 split is a heuristic. A template call that follows a split point stays with the sentence before it,
-so a label belongs to the sentence it follows.
+so a label belongs to the sentence it follows. A single newline does not end a sentence.
+
+The word rules (seed wording, hedges, the lore heading) match normalised text: entities decoded, inline tags
+and quote markup removed, format characters dropped, look-alike letters folded. Only Provenance and
+AI-drafted calls are hidden from those rules; other templates stay visible.
 
 Pure functions only: no network, no file access, no writes.
 """
@@ -19,7 +23,9 @@ Pure functions only: no network, no file access, no writes.
 from __future__ import annotations
 
 import bisect
+import html
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -45,7 +51,17 @@ FIX_NOTES = {
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
 _TEMPLATE_TOKEN = re.compile(r"\{\{|\}\}")
 _REF = re.compile(r"<ref\b[^>]*?(?<!/)>.*?</ref\s*>", re.S | re.I)
-_INNER_TEMPLATE = re.compile(r"\{\{[^{}]*\}\}")
+_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9]*(?:\s[^<>]*)?/?>")
+_QUOTES = re.compile(r"'{2,}")
+# Cyrillic and Greek letters that look like Latin ones; folded before the word rules run.
+_LOOKALIKES = {
+    "а": "a", "А": "A", "е": "e", "Е": "E", "о": "o", "О": "O",
+    "р": "p", "Р": "P", "с": "c", "С": "C", "у": "y", "У": "Y",
+    "х": "x", "Х": "X", "і": "i", "І": "I", "ј": "j", "Ј": "J",
+    "ѕ": "s", "Ѕ": "S", "Т": "T", "К": "K", "М": "M", "Н": "H",
+    "α": "a", "Α": "A", "ο": "o", "Ο": "O", "ι": "i", "Ι": "I",
+}
+_CONFUSABLES = str.maketrans(_LOOKALIKES)
 _GAP = re.compile(r"[ \t]*")
 _HEADING = re.compile(r"^(={1,6})[ \t]*(.+?)[ \t]*\1[ \t]*$", re.M)
 _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
@@ -132,11 +148,31 @@ def calls(text: str) -> list[Call]:
     return found
 
 
-def _without_templates(text: str) -> str:
-    previous = None
-    while previous != text:
-        previous, text = text, _INNER_TEMPLATE.sub(" ", text)
-    return text
+def normalise(text: str) -> str:
+    """Text as a reader sees it, for the word rules: entities decoded, inline tags and bold or italic quotes
+    removed, compatibility forms folded (fullwidth digits), format characters dropped, look-alikes folded."""
+    text = html.unescape(text)
+    text = _TAG.sub("", text)
+    text = _QUOTES.sub("", text)
+    text = unicodedata.normalize("NFKC", text)
+    text = "".join(char for char in text if unicodedata.category(char) != "Cf")
+    return text.translate(_CONFUSABLES)
+
+
+def _visible(text: str) -> str:
+    """The normalised text with only the Provenance and AI-drafted calls removed, since those are labels, not
+    prose. Every other template stays, so {{#if:1|original}} and {{lc:ORIGINAL}} are still seen."""
+    hidden = sorted((call.start, call.end) for call in calls(text)
+                    if _same_name(call.name, "Provenance") or _same_name(call.name, "AI-drafted"))
+    kept: list[str] = []
+    position = 0
+    for start, end in hidden:
+        if start < position:
+            continue
+        kept.append(text[position:start])
+        position = end
+    kept.append(text[position:])
+    return normalise("".join(kept))
 
 
 class _Covered:
@@ -269,7 +305,7 @@ def lint_page(title: str, text: str, sources: Sequence[Mapping[str, object]] = (
     found = calls(body)
     heading_matches = list(_HEADING.finditer(body))
     first_heading = heading_matches[0].start() if heading_matches else None
-    headings = [match.group(2).strip().casefold() for match in heading_matches]
+    headings = [normalise(match.group(2)).strip().casefold() for match in heading_matches]
     failed: set[str] = set()
     if not _status_ok(found, first_heading):
         failed.add("status")
@@ -283,7 +319,7 @@ def lint_page(title: str, text: str, sources: Sequence[Mapping[str, object]] = (
         failed.add("uncited")
     for group in _groups(body):
         tiers = _tiers(calls(group))
-        plain = _without_templates(group)
+        plain = _visible(group)
         if SEED_TIER in tiers and _SEED_WORDS.search(plain):
             failed.add("seed-wording")
         if EMULATOR_TIER in tiers:

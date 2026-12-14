@@ -166,6 +166,53 @@ class SeedSplitTest(unittest.TestCase):
         self.assertEqual(self.seed(text), [])
 
 
+class NormalisedWordsTest(unittest.TestCase):
+    """Review fix 2: the word rules read normalised text, so hidden characters, markup, entities, magic words
+    and look-alike letters do not hide a seed word, a hedge or the lore heading. One fixture per case."""
+
+    def seed(self, phrase: str) -> list[str]:
+        return codes(NOTICE + STATUS + "The " + phrase + " seed row holds 12. {{Provenance|tier=Seed data}}\n",
+                     ("Seed data",))
+
+    def test_zero_width_space_inside_seed_word_refuses(self) -> None:
+        self.assertEqual(self.seed("orig​inal"), ["seed-wording"])
+
+    def test_soft_hyphen_inside_seed_word_refuses(self) -> None:
+        self.assertEqual(self.seed("orig­inal"), ["seed-wording"])
+
+    def test_decimal_entity_inside_seed_word_refuses(self) -> None:
+        self.assertEqual(self.seed("&#111;riginal"), ["seed-wording"])
+
+    def test_nowiki_inside_seed_word_refuses(self) -> None:
+        self.assertEqual(self.seed("orig<nowiki/>inal"), ["seed-wording"])
+
+    def test_span_inside_seed_word_refuses(self) -> None:
+        self.assertEqual(self.seed("orig<span></span>inal"), ["seed-wording"])
+
+    def test_bold_italic_quotes_inside_seed_word_refuse(self) -> None:
+        self.assertEqual(self.seed("orig''''inal"), ["seed-wording"])
+
+    def test_cyrillic_o_inside_seed_word_refuses(self) -> None:
+        self.assertEqual(self.seed("оriginal"), ["seed-wording"])
+
+    def test_fullwidth_2009_in_seed_sentence_refuses(self) -> None:
+        self.assertEqual(self.seed("２００９"), ["seed-wording"])
+
+    def test_lc_magic_word_in_seed_sentence_refuses(self) -> None:
+        self.assertEqual(self.seed("{{lc:ORIGINAL}}"), ["seed-wording"])
+
+    def test_parser_function_in_seed_sentence_refuses(self) -> None:
+        self.assertEqual(self.seed("{{#if:1|original}}"), ["seed-wording"])
+
+    def test_zero_width_space_inside_hedge_refuses(self) -> None:
+        text = GOOD.replace("as of 2026-12-05 grants", "as of 2026-12-05 cur​rently grants")
+        self.assertEqual(codes(text), ["undated"])
+
+    def test_zero_width_space_inside_synthesis_heading_refuses(self) -> None:
+        text = GOOD + "== Community or​ agent synthesis ==\nAn idea.\n"
+        self.assertEqual(codes(text), ["lore"])
+
+
 class UndatedRuleTest(unittest.TestCase):
     def test_emulator_sentence_with_date_passes(self) -> None:
         self.assertEqual(codes(GOOD), [])
