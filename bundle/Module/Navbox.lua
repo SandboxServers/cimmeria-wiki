@@ -1,9 +1,12 @@
 -- Module:Navbox (LR-54p, D-54b). A generic navigation frame: a title row and up to ten list rows,
 -- each with an optional group label. The frame holds no page list of its own. Per-type navbox
 -- instances (a page list in a template) are not part of this module.
+-- Title rule: a missing or empty title renders the visible text 'Title missing' in the title row and
+-- as the aria-label, so the frame is never unnamed and no value is silently dropped.
 local p = {}
 
 local ROWS = 10
+local TITLE_MISSING = 'Title missing'
 
 -- Template arguments when called from a template; the invoke arguments when called on a page.
 local function argsOf(frame)
@@ -18,7 +21,10 @@ end
 -- labels are plain text and are escaped.
 function p.main(frame)
 	local args = argsOf(frame)
-	local title = args.title or ''
+	local title = args.title
+	if title == nil or title == '' then
+		title = TITLE_MISSING
+	end
 	local box = mw.html.create('div')
 		:addClass('cimwiki-navbox')
 		:attr('role', 'navigation')

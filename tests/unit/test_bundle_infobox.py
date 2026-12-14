@@ -345,7 +345,16 @@ class NavboxText(unittest.TestCase):
         text = NAVBOX_LUA.read_text(encoding="utf-8")
         self.assertIn("attr('role', 'navigation')", text)
         self.assertIn("attr('aria-label', title)", text)
-        self.assertIn("local title = args.title or ''", text)
+        self.assertIn("local title = args.title", text)
+
+    def test_empty_title_renders_a_visible_tag(self):
+        # Title rule in the module comment: a missing or empty title shows 'Title missing', in the
+        # title row and in the aria-label (the same variable feeds both), so it is never unnamed.
+        text = NAVBOX_LUA.read_text(encoding="utf-8")
+        self.assertIn("local TITLE_MISSING = 'Title missing'", text)
+        self.assertIn("if title == nil or title == '' then\n\t\ttitle = TITLE_MISSING\n\tend", text)
+        self.assertIn("attr('aria-label', title)", text)
+        self.assertIn("Title rule: a missing or empty title renders the visible text 'Title missing'", text)
 
     def test_ten_rows_with_group_labels(self):
         text = NAVBOX_LUA.read_text(encoding="utf-8")
