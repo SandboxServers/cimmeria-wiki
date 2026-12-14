@@ -3,8 +3,8 @@
 problems(root) returns one string per missing or forbidden item. The command form prints
 each problem, then one status line, and exits 1 when there is any problem.
 
-Forbidden: any *.wiki.md file, and a .claude folder anywhere below the root (the root
-.claude/ is the harness and is required). Scans use git ls-files when root is a git
+Forbidden: any *.wiki.md file, a .claude folder anywhere below the root (the root
+.claude/ is the harness and is required), and a committed stack/release/bundle.json (LR-57). Scans use git ls-files when root is a git
 checkout; otherwise a directory walk that skips .git, .venv, stack/vendor and stack/state.
 """
 
@@ -39,6 +39,8 @@ REQUIRED = [
     "docs/runbooks/README.md",
     "docs/campaigns/README.md",
 ]
+
+BUNDLE_OUTPUT = "stack/release/bundle.json"  # written by wikilib.bundle build (LR-57); never committed
 
 WALK_SKIP_NAMES = {".git", ".venv"}
 WALK_SKIP_PATHS = {"stack/vendor", "stack/state"}
@@ -88,6 +90,8 @@ def problems(root: Path) -> list[str]:
             result.append(f"forbidden name: {path}")
         if ".claude" in parts[1:]:
             result.append(f"forbidden .claude folder below the root: {path}")
+        if path == BUNDLE_OUTPUT:
+            result.append(f"forbidden build output: {path} (wikilib.bundle build writes it; never commit it)")
     return result
 
 

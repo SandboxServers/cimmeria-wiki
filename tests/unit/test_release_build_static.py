@@ -98,5 +98,29 @@ class ReleasePinnedStaticTest(unittest.TestCase):
         self.assertNotIn("$checkArgs += '--local-only'", self.promote[:self.promote.index("if ($LocalOnly) {")])
 
 
+IMAGE_WORKFLOW = ROOT / ".github" / "workflows" / "image.yml"
+
+
+class ImageBundleStaticTest(unittest.TestCase):
+    """LR-57: image.yml builds bundle.json with wikilib.bundle and never reads a committed copy."""
+
+    def setUp(self) -> None:
+        self.text = IMAGE_WORKFLOW.read_text(encoding="utf-8")
+        start = self.text.index("- name: Stage release layer")
+        self.stage = self.text[start:self.text.index("- name: Build and push release layer by digest")]
+
+    def test_stage_step_calls_the_bundle_build(self) -> None:
+        self.assertEqual(self.text.count("wikilib.bundle build"), 1)
+        self.assertIn('bundle_sha=$(PYTHONPATH=. python3 -m wikilib.bundle build --out "$stage/bundle.json")', self.stage)
+
+    def test_workflow_never_reads_a_committed_bundle(self) -> None:
+        self.assertNotIn("stack/release/bundle.json", self.text)
+        self.assertNotIn("canonical_bytes({\"pages\"", self.text)
+
+    def test_printed_digest_is_passed_as_bundle_sha256(self) -> None:
+        self.assertIn('echo "bundle_sha=$bundle_sha"', self.stage)
+        self.assertIn("BUNDLE_SHA256=${{ steps.stage.outputs.bundle_sha }}", self.text)
+
+
 if __name__ == "__main__":
     unittest.main()
