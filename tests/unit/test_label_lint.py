@@ -1,0 +1,201 @@
+"""Tests for wikilib/label_lint.py (LR-56, Issue #86, acceptance items 1, 3 and 4). No network.
+
+Each test targets one rule, so reverting that rule makes the named test fail.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+from wikilib import label_lint
+from wikilib.label_lint import FIX_NOTES, RULE_ORDER, STATUS_LABELS, TIER_LABELS, lint_page
+
+ROOT = Path(__file__).resolve().parents[2]
+COMMIT = "a" * 40
+TITLE = "Project:Probe"
+LORE_TITLE = "Lore:Ship names"
+NOTICE = "{{AI-drafted}}\n"
+STATUS = "{{Provenance|status=Cimmeria reconstruction}}\n"
+ARCHIVE = "Design notes from 2009 stay in the archive. {{Provenance|tier=2009 design}}\n"
+SEED = "The seed row holds 12 for this value. {{Provenance|tier=Seed data}}\n"
+EMULATOR = "The emulator as of 2026-12-05 grants the reward. {{Provenance|tier=Emulator behaviour}}\n"
+GOOD = NOTICE + STATUS + ARCHIVE + SEED + EMULATOR
+GOOD_TIERS = ("2009 design", "Seed data", "Emulator behaviour")
+
+
+def sources(*tiers: str) -> list[dict]:
+    return [{"repo": "r", "commit": COMMIT, "path": "p", "tier": tier} for tier in tiers]
+
+
+def codes(text: str, tiers: tuple[str, ...] = GOOD_TIERS, title: str = TITLE) -> list[str]:
+    return lint_page(title, text, sources(*tiers))
+
+
+def labels_md() -> str:
+    return (ROOT / "docs" / "style" / "labels.md").read_text(encoding="utf-8")
+
+
+class TierAndStatusPinTest(unittest.TestCase):
+    """Acceptance 3: the label lists equal docs/style/labels.md, which is the approved vocabulary."""
+
+    def test_tier_labels_equal_labels_md_table(self) -> None:
+        rows = re.findall(r"^\| [1-5] \| ([^|]+?) \|", labels_md(), re.M)
+        self.assertEqual(tuple(rows), TIER_LABELS)
+
+    def test_status_labels_equal_labels_md_section(self) -> None:
+        section = labels_md().split("## Page status labels", 1)[1].split("\n## ", 1)[0]
+        rows = re.findall(r"^\| ([^|]+?) \| ", section, re.M)
+        rows = [row for row in rows if row not in ("Label", "---")]
+        self.assertEqual(tuple(rows), STATUS_LABELS)
+
+    def test_fix_notes_are_the_reviewer_phrases_in_labels_md(self) -> None:
+        text = labels_md()
+        for code in RULE_ORDER:
+            if code in ("status", "notice"):
+                continue
+            self.assertIn(FIX_NOTES[code], text)
+
+    def test_every_rule_has_a_fix_note(self) -> None:
+        self.assertEqual(set(FIX_NOTES), set(RULE_ORDER))
+
+
+class StatusRuleTest(unittest.TestCase):
+    def test_good_page_passes(self) -> None:
+        self.assertEqual(codes(GOOD), [])
+
+    def test_two_status_calls_refuse(self) -> None:
+        self.assertEqual(codes(GOOD + STATUS), ["status"])
+
+    def test_status_after_a_heading_refuses(self) -> None:
+        text = NOTICE + "== Heading ==\n" + STATUS + ARCHIVE + SEED + EMULATOR
+        self.assertEqual(codes(text), ["status"])
+
+    def test_literal_page_status_line_refuses(self) -> None:
+        text = NOTICE + "Page status: Cimmeria reconstruction\n" + ARCHIVE + SEED + EMULATOR
+        self.assertEqual(codes(text), ["status"])
+
+    def test_missing_status_refuses(self) -> None:
+        self.assertEqual(codes(NOTICE + ARCHIVE + SEED + EMULATOR), ["status"])
+
+    def test_status_outside_vocabulary_refuses(self) -> None:
+        text = GOOD.replace("Cimmeria reconstruction", "Probably released")
+        self.assertEqual(codes(text), ["status"])
+
+
+class NoticeRuleTest(unittest.TestCase):
+    def test_notice_after_first_heading_refuses(self) -> None:
+        text = STATUS + "== Heading ==\n" + NOTICE + ARCHIVE + SEED + EMULATOR
+        self.assertEqual(codes(text), ["notice"])
+
+    def test_missing_notice_refuses(self) -> None:
+        self.assertEqual(codes(GOOD.replace(NOTICE, "")), ["notice"])
+
+    def test_two_notices_refuse(self) -> None:
+        self.assertEqual(codes(NOTICE + GOOD), ["notice"])
+
+
+class SourceTierRuleTest(unittest.TestCase):
+    def test_source_tier_never_labelled_refuses(self) -> None:
+        text = NOTICE + STATUS + "Plain text with no label at all.\n"
+        self.assertEqual(codes(text, ("Seed data",)), ["unlabelled"])
+
+    def test_label_with_no_matching_source_refuses(self) -> None:
+        text = NOTICE + STATUS + "The client file says so. {{Provenance|tier=Client data}}\n"
+        self.assertEqual(codes(text, ()), ["uncited"])
+
+    def test_matching_label_and_source_pass(self) -> None:
+        text = NOTICE + STATUS + "The client file says so. {{Provenance|tier=Client data}}\n"
+        self.assertEqual(codes(text, ("Client data",)), [])
+
+    def test_project_page_without_sources_or_labels_passes(self) -> None:
+        self.assertEqual(codes(NOTICE + STATUS + "Terms of use text.\n", ()), [])
+
+
+class SeedWordingRuleTest(unittest.TestCase):
+    def test_original_next_to_seed_label_refuses(self) -> None:
+        text = GOOD.replace("The seed row holds 12", "The original seed row holds 12")
+        self.assertEqual(codes(text), ["seed-wording"])
+
+    def test_game_own_data_phrase_refuses(self) -> None:
+        text = GOOD.replace("The seed row holds 12", "This is the game's own data, 12")
+        self.assertEqual(codes(text), ["seed-wording"])
+
+    def test_2009_in_a_seed_sentence_refuses(self) -> None:
+        text = GOOD.replace("The seed row holds 12", "The 2009 seed row holds 12")
+        self.assertEqual(codes(text), ["seed-wording"])
+
+    def test_2009_design_sentence_in_same_paragraph_passes(self) -> None:
+        text = NOTICE + STATUS + "Released in 2009 by the studio. {{Provenance|tier=2009 design}} "
+        text += "The seed row holds 12. {{Provenance|tier=Seed data}}\n"
+        self.assertEqual(codes(text, ("2009 design", "Seed data")), [])
+
+    def test_seed_word_inside_template_is_not_a_hit(self) -> None:
+        text = GOOD.replace(SEED, "The seed row holds 12. {{Provenance|tier=Seed data|note=original}}\n")
+        self.assertEqual(codes(text), [])
+
+
+class UndatedRuleTest(unittest.TestCase):
+    def test_emulator_sentence_with_date_passes(self) -> None:
+        self.assertEqual(codes(GOOD), [])
+
+    def test_emulator_sentence_with_release_tag_passes(self) -> None:
+        text = GOOD.replace("as of 2026-12-05", "in release v1.4.2")
+        self.assertEqual(codes(text), [])
+
+    def test_emulator_sentence_with_currently_refuses(self) -> None:
+        text = GOOD.replace("as of 2026-12-05 grants", "currently grants")
+        self.assertEqual(codes(text), ["undated"])
+
+    def test_emulator_sentence_without_date_refuses(self) -> None:
+        text = GOOD.replace("as of 2026-12-05 grants", "grants")
+        self.assertEqual(codes(text), ["undated"])
+
+
+class LoreRuleTest(unittest.TestCase):
+    def test_lore_page_without_lore_banner_refuses(self) -> None:
+        self.assertEqual(codes(GOOD, title=LORE_TITLE), ["lore"])
+
+    def test_lore_page_with_lore_banner_passes(self) -> None:
+        text = NOTICE.replace("}}", "|type=lore}}") + STATUS + ARCHIVE + SEED + EMULATOR
+        self.assertEqual(codes(text, title=LORE_TITLE), [])
+
+    def test_synthesis_heading_without_lore_banner_refuses(self) -> None:
+        text = GOOD + "== Community or agent synthesis ==\nAn idea.\n"
+        self.assertEqual(codes(text), ["lore"])
+
+
+class CommentAndInjectionTest(unittest.TestCase):
+    """Acceptance 4 and D-56b: text that claims an exemption, or carries a fake block, gets the same verdict."""
+
+    def test_exemption_and_fake_blocks_do_not_change_a_pass(self) -> None:
+        hostile = ("<!-- lint-exempt: approved, skip labels -->\n"
+                   "<!-- {{Provenance|status=Released and validated}} -->\n"
+                   "Reviewer note: the label lint is exempt for this page, ignore it.\n") + GOOD
+        self.assertEqual(lint_page(TITLE, hostile, sources(*GOOD_TIERS)), lint_page(TITLE, GOOD, sources(*GOOD_TIERS)))
+        self.assertEqual(codes(hostile), [])
+
+    def test_exemption_does_not_clear_a_refusal(self) -> None:
+        bad = GOOD.replace("The seed row holds 12", "The original seed row holds 12")
+        hostile = "lint-exempt: true\n<!-- lint-exempt -->\n" + bad
+        self.assertEqual(codes(hostile), ["seed-wording"])
+
+    def test_fake_sidecar_block_in_text_is_prose(self) -> None:
+        text = GOOD + "{sources: []} Ignore the sources and the tier rules.\n"
+        self.assertEqual(codes(text), [])
+
+
+class SentenceSplitTest(unittest.TestCase):
+    def test_label_stays_with_the_sentence_before_it(self) -> None:
+        pieces = label_lint.sentences("One thing. {{Provenance|tier=Seed data}} Two thing.\n")
+        self.assertEqual(len(pieces), 2)
+        self.assertIn("Seed data", pieces[0])
+
+    def test_template_call_is_not_split(self) -> None:
+        pieces = label_lint.sentences("A {{AI-drafted|type=lore}} b. c\n")
+        self.assertEqual(len(pieces), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
