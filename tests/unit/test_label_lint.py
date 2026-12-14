@@ -87,7 +87,38 @@ class StatusRuleTest(unittest.TestCase):
 
     def test_status_outside_vocabulary_refuses(self) -> None:
         text = GOOD.replace("Cimmeria reconstruction", "Probably released")
-        self.assertEqual(codes(text), ["status"])
+        self.assertEqual(codes(text), ["status", "unlabelled"])
+
+    def test_status_value_built_from_a_nested_call_refuses(self) -> None:
+        text = GOOD.replace("status=Cimmeria reconstruction", "status={{#if:1|Cimmeria reconstruction}}")
+        self.assertEqual(codes(text), ["status", "unlabelled"])
+
+
+NO_SEED_TIERS = ("2009 design", "Emulator behaviour")
+
+
+class MalformedLabelTest(unittest.TestCase):
+    """Review fix 3: a Provenance or AI-drafted name built from a nested call, or a tier or status value that
+    is not exactly a vocabulary label, refuses as unlabelled. The seed-free tiers isolate the malformed check."""
+
+    def test_provenance_name_built_from_nested_call_refuses(self) -> None:
+        text = GOOD.replace(SEED, "The seed row holds 12. {{ {{#if:1|Provenance}} |tier=Seed data}}\n")
+        self.assertEqual(codes(text, NO_SEED_TIERS), ["unlabelled"])
+
+    def test_ai_drafted_name_built_from_nested_call_refuses(self) -> None:
+        text = GOOD.replace(NOTICE, "{{{{lc:AI-DRAFTED}}}}\n")
+        self.assertIn("unlabelled", codes(text))
+
+    def test_tier_value_built_from_nested_call_refuses(self) -> None:
+        text = GOOD.replace("{{Provenance|tier=Seed data}}", "{{Provenance|tier={{#if:1|Seed data}}}}")
+        self.assertEqual(codes(text, NO_SEED_TIERS), ["unlabelled"])
+
+    def test_tier_literal_outside_vocabulary_refuses(self) -> None:
+        text = GOOD.replace("tier=Seed data", "tier=Sea data")
+        self.assertEqual(codes(text, NO_SEED_TIERS), ["unlabelled"])
+
+    def test_exact_vocabulary_tier_passes(self) -> None:
+        self.assertEqual(codes(GOOD.replace(SEED, ""), NO_SEED_TIERS), [])
 
 
 class NoticeRuleTest(unittest.TestCase):

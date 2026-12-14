@@ -70,6 +70,7 @@ _HEDGE = re.compile(r"\b(?:currently|recently)\b", re.I)
 _SEED_WORDS = re.compile(r"\b(?:original|retail|shipped|2009)\b|\bgame['’]s own data\b", re.I)
 _BLOCK_START = frozenset("*#:;=!|")
 _ABBREVIATIONS = frozenset({"i.e", "e.g", "etc", "vs", "cf", "approx", "ca", "no", "fig", "dr", "mr", "mrs", "ms", "st"})
+_NAMED_LABEL = re.compile(r"provenance|ai-drafted", re.I)
 _SENTENCE_END = re.compile(r"[.?!] ")
 _TAIL_WORD = re.compile(r"[A-Za-z](?:\.?[A-Za-z])*$")
 
@@ -299,6 +300,21 @@ def _lore_ok(title: str, headings: Sequence[str], found: Sequence[Call]) -> bool
     return any(_same_name(call.name, "AI-drafted") and call.params.get("type") == "lore" for call in found)
 
 
+def _malformed(found: Sequence[Call]) -> bool:
+    """True when a call that could be a label cannot be read as one: a Provenance or AI-drafted name built
+    from a nested call (for example {{ {{#if:1|Provenance}} |tier=...}}), or a Provenance tier or status value
+    that is not exactly a label in the vocabulary (for example tier={{#if:1|Seed data}})."""
+    for call in found:
+        if "{{" in call.name and _NAMED_LABEL.search(call.name):
+            return True
+        if _same_name(call.name, "Provenance"):
+            if "tier" in call.params and call.params["tier"] not in TIER_LABELS:
+                return True
+            if "status" in call.params and call.params["status"] not in STATUS_LABELS:
+                return True
+    return False
+
+
 def lint_page(title: str, text: str, sources: Sequence[Mapping[str, object]] = ()) -> list[str]:
     """Reason codes that refuse the page, in RULE_ORDER. title and sources come from the sidecar."""
     body = _COMMENT.sub("", text.replace("\r\n", "\n"))
@@ -313,7 +329,7 @@ def lint_page(title: str, text: str, sources: Sequence[Mapping[str, object]] = (
         failed.add("notice")
     source_tiers = {str(source.get("tier")) for source in sources}
     text_tiers = set(_tiers(found))
-    if source_tiers - text_tiers:
+    if source_tiers - text_tiers or _malformed(found):
         failed.add("unlabelled")
     if text_tiers - source_tiers:
         failed.add("uncited")
