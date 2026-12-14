@@ -7,7 +7,9 @@ fact check, not a style review and not an approval, and no caller may describe i
 The rules read the template forms of the LR-52 interface only: {{Provenance|status=...}},
 {{Provenance|tier=...}} and {{AI-drafted}} / {{AI-drafted|type=lore}}. A literal banner line such as
 "Page status: <label>" is not recognised (D-56c). HTML comments are removed before any rule runs, so
-commented-out text has no effect and an exemption written in a page has no effect (D-56b).
+commented-out text has no effect and an exemption written in a page has no effect (D-56b). An unterminated
+comment runs to the end of the page. Elements nowiki, pre, syntaxhighlight and includeonly are removed whole,
+so a label inside them does not count.
 
 Sentences are split on ". ", "? ", "! " and line ends outside template calls and <ref> blocks. That
 split is a heuristic. A template call that follows a split point stays with the sentence before it,
@@ -205,18 +207,35 @@ class _Covered:
 
 def _strip_comments(text: str) -> str:
     """Text with each <!-- ... --> removed. Linear: a comment is closed by the first --> after its opener, and
-    no closer is searched for twice. (An unterminated comment is kept here; see lint_page.)"""
+    no closer is searched for twice. An unterminated comment runs to the end of the page, as MediaWiki renders
+    it, so labels after it do not count."""
     parts: list[str] = []
     pos = 0
     while True:
         start = text.find("<!--", pos)
         if start < 0:
             break
+        parts.append(text[pos:start])
         end = text.find("-->", start + 4)
         if end < 0:
-            break
-        parts.append(text[pos:start])
+            return "".join(parts)
         pos = end + 3
+    parts.append(text[pos:])
+    return "".join(parts)
+
+
+# Elements whose contents are not page prose: a banner inside them does not label the page.
+MASKED_ELEMENTS = ("nowiki", "pre", "syntaxhighlight", "includeonly")
+
+
+def _without_masked(text: str) -> str:
+    """Text with each complete MASKED_ELEMENTS element removed, tags included. An opening tag with no closing
+    tag stays as text, as MediaWiki renders it, so the text after it still counts."""
+    parts: list[str] = []
+    pos = 0
+    for start, end in _element_spans(text, MASKED_ELEMENTS):
+        parts.append(text[pos:start])
+        pos = end
     parts.append(text[pos:])
     return "".join(parts)
 
@@ -383,7 +402,7 @@ def lint_page(title: str, text: str, sources: Sequence[Mapping[str, object]] = (
 
 
 def _lint(title: str, text: str, sources: Sequence[Mapping[str, object]]) -> list[str]:
-    body = _strip_comments(text.replace("\r\n", "\n"))
+    body = _without_masked(_strip_comments(text.replace("\r\n", "\n")))
     found = calls(body)
     heading_matches = [match for match in _HEADING.finditer(body) if match.group(2)]
     first_heading = heading_matches[0].start() if heading_matches else None

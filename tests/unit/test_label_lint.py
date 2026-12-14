@@ -295,6 +295,48 @@ class CommentAndInjectionTest(unittest.TestCase):
         self.assertEqual(codes(text), [])
 
 
+class MaskedAndCommentTest(unittest.TestCase):
+    """Review fix 5: an unterminated comment runs to the end of the page, and a label inside nowiki, pre,
+    syntaxhighlight or includeonly does not count. An opening tag with no closing tag stays as text."""
+
+    OPENERS = ("nowiki", "pre", 'syntaxhighlight lang="text"', "includeonly")
+
+    def wrap(self, banner: str, opener: str) -> str:
+        name = opener.split()[0]
+        return f"<{opener}>{banner}</{name}>\n"
+
+    def test_unterminated_comment_hides_labels_after_it(self) -> None:
+        text = NOTICE + STATUS + ARCHIVE + "<!--\n" + SEED + EMULATOR
+        self.assertEqual(codes(text), ["unlabelled"])
+
+    def test_unterminated_comment_hides_the_status_label(self) -> None:
+        self.assertEqual(codes(NOTICE + "<!--\n" + STATUS + ARCHIVE + SEED + EMULATOR), ["status", "unlabelled"])
+
+    def test_status_banner_inside_masked_element_does_not_count(self) -> None:
+        for opener in self.OPENERS:
+            with self.subTest(opener=opener):
+                text = GOOD.replace(STATUS, self.wrap(STATUS, opener))
+                self.assertIn("status", codes(text))
+
+    def test_notice_inside_masked_element_does_not_count(self) -> None:
+        for opener in self.OPENERS:
+            with self.subTest(opener=opener):
+                text = GOOD.replace(NOTICE, self.wrap(NOTICE, opener))
+                self.assertIn("notice", codes(text))
+
+    def test_tier_label_inside_masked_element_does_not_count(self) -> None:
+        for opener in self.OPENERS:
+            with self.subTest(opener=opener):
+                text = GOOD.replace(SEED, self.wrap(SEED, opener))
+                self.assertEqual(codes(text), ["unlabelled"])
+
+    def test_banner_outside_masked_element_still_counts(self) -> None:
+        self.assertEqual(codes("<nowiki>example</nowiki>\n" + GOOD), [])
+
+    def test_unclosed_opener_stays_as_text_and_labels_count(self) -> None:
+        self.assertEqual(codes("<nowiki>\n" + GOOD), [])
+
+
 class SentenceSplitTest(unittest.TestCase):
     def test_label_stays_with_the_sentence_before_it(self) -> None:
         pieces = label_lint.sentences("One thing. {{Provenance|tier=Seed data}} Two thing.\n")
