@@ -8,11 +8,11 @@ Files: `Privacy_policy`, `Copyrights`, `Terms_of_use`, `DMCA_notice`, `DMCA_coun
 
 The agent fence includes Project (4) and Help (12) since LR-11. The text is published by a human through the publisher runner (`docs/runbooks/publish-page.md`) after the owner's review in the pull request (D16); the runner neither checks nor records this review. Footer links for Terms need a `MediaWiki:` message in `bundle/`, not here.
 
-Publish step: each page carries "Page status: Current development (commit to be added at publication)". Under owner ruling D-74a-2, the commit named on a policy page is the commit of the repository state the page was checked against. The page pull request fills it in, as `docs/style/labels.md` requires the commit to be named: replace the parenthetical with that commit in the `.wiki` file and merge that change first. The publisher and the runner add and substitute nothing at save time, so a page still holding the parenthetical must not be published.
+Publish step: each page carries the commit in its status line, line 3, as `{{Provenance|status=Current development|commit=...}}`. Under owner ruling D-74a-2, the commit named on a policy page is the commit of the repository state the page was checked against. The page pull request fills in that commit in the `.wiki` file, as `docs/style/labels.md` requires the commit to be named, and merges that change first. The publisher and the runner add and substitute nothing at save time, so a page still holding a placeholder must not be published.
 
 ## Page notice and status label (owner ruling)
 
-Every page opens with two banner lines: the AI-assisted notice, then one page status label from `docs/style/labels.md`. The style guide (section 8) requires the notice but gives no exact wording; the drafts use "AI-assisted page: drafted by an AI agent; not official canon." Confirm or supply the standard wording.
+Every page opens with two template lines: line 1 is the AI-assisted notice `{{AI-drafted}}`, then line 3 is one page status label from `docs/style/labels.md` in `{{Provenance}}`. The style guide (section 8) requires the notice but gives no exact wording; the template uses "AI-assisted page: drafted by an AI agent; not official canon." (D-52a). Confirm or supply the standard wording.
 
 Label chosen: **Current development**, because these are draft policy pages for work on the default branch, not in a tagged release.
 
