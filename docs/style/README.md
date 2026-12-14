@@ -54,7 +54,7 @@ Alt text and caption on every image. `scope` on table headers and a caption. Nev
 
 ## 8. AI authorship
 
-Agent-written pages carry an AI-assisted notice and an edit summary naming the agent. No invented citations. A review mark records one human patrol of one exact revision; it is not an approval step.
+Agent-written pages carry an AI-assisted notice. Every agent edit carries the `cimwiki-ai` change tag and stays visible in recent changes; the pull request that adds an agent-drafted page names the drafting agent. No invented citations. A review mark records one human patrol of one exact revision; it is not an approval step.
 
 ## 9. Page frame
 
