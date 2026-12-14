@@ -6,8 +6,8 @@ Drafters write text under `pages/`. A human publishes it through the runner, as 
 
 ## Layout
 
-- A page is `pages/<Namespace>/<Title>.wiki` with a sidecar `pages/<Namespace>/<Title>.json` beside it. A sidecar with no `.wiki` is refused (`sidecar`). Other files under `pages/`, such as this README, are ignored by the check. (`check_tree`)
-- The namespace directory is the namespace name. `Main` is the main namespace and has no prefix; a colon in a `Main` title is refused (`namespace`). Other directories must be letters and underscores only (`path`). (`title_from_parts`)
+- A page is `pages/<Namespace>/<Title>.wiki` with a sidecar `pages/<Namespace>/<Title>.json` beside it. Under `pages/`, the check examines only a name ending in `.json` (checked as a sidecar; refused as `sidecar` when no `.wiki` sits beside it) or a name containing `.wiki`. A name that contains `.wiki` but does not end in it, such as `Foo.wiki.bak`, is refused (`path`). Other files, such as this README, are ignored. (`check_tree`, `title_from_parts`)
+- The namespace directory is the namespace name. Only the exact name `Main` is the main namespace and has no prefix; a colon in a `Main` title is refused (`namespace`). Any other namespace directory must start with a letter, then letters or underscores only (`path`), so a lower-case `main` is an ordinary namespace name. (`title_from_parts`, `_NS_DIR`)
 - `_` in a file name stands for a space. (`decode_component`)
 - A subpage is a directory: `pages/Project/Help/Rules.wiki` is the title `Project:Help/Rules`. (`title_from_parts`)
 - In a file name, `: ? * " < > | %` are written as `%3A %3F %2A %22 %3C %3E %7C %25`, in uppercase. Any other percent escape is refused, and so is a raw `: ? * " < > |`, or a raw `# [ ] { }` (MediaWiki-illegal, no escape exists). All of these give `path`. (`decode_component`)
@@ -26,7 +26,7 @@ Drafters write text under `pages/`. A human publishes it through the runner, as 
 ## Sidecar (`.json`)
 
 - Strict JSON, UTF-8, at most 65,536 bytes (`sidecar`). (`MAX_SIDECAR_BYTES`, `read_sidecar`)
-- Exactly the keys `title`, `base_revid` and `sources`, with `expected_sha256` optional. Any other key is refused (`sidecar`), including any approval, sign-off, reviewer or signature field. None exists. (`ALLOWED_KEYS`, `parse_sidecar`)
+- All three required keys, `title`, `base_revid` and `sources`, must be present (`sidecar`). `expected_sha256` is optional. Any other key is refused (`sidecar`), including any approval, sign-off, reviewer or signature field. None exists. (`ALLOWED_KEYS`, `parse_sidecar`)
 - `title`: a non-empty string, and authoritative. It must match the title mapped from the path, after spaces and underscores are treated alike, runs of spacing are collapsed, and the first letter of the namespace and of the title is upper case (`title`). (`normalize_title`, `load_page`)
 - `base_revid`: an integer greater than 0, or `null` for a page that does not yet exist (`sidecar`). A boolean is not an integer here. (`parse_sidecar`)
 - `sources`: a list, which may be empty. Each entry has exactly the keys `repo`, `commit`, `path` and `tier` (`sidecar`). `repo` and `path` are non-empty strings. `commit` is 40 lowercase hex characters. `tier` is exactly one of the five tier labels in `docs/style/labels.md`, spelled as there. The label text is not repeated here. (`_check_source`, `TIERS`)
