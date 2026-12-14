@@ -12,6 +12,7 @@ import json
 import re
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -303,6 +304,43 @@ class SentenceSplitTest(unittest.TestCase):
     def test_template_call_is_not_split(self) -> None:
         pieces = label_lint.sentences("A {{AI-drafted|type=lore}} b. c\n")
         self.assertEqual(len(pieces), 2)
+
+
+class CostAndNestingTest(unittest.TestCase):
+    """Review fix 4: every scan is linear, so adversarial 2 MiB pages finish well inside the bound, and template
+    nesting past MAX_TEMPLATE_DEPTH refuses as unlabelled."""
+
+    SIZE = 2 * 1024 * 1024
+    BOUND_SECONDS = 10.0
+
+    def timed(self, text: str) -> list[str]:
+        started = time.perf_counter()
+        result = lint_page(TITLE, text, sources(*GOOD_TIERS))
+        self.assertLess(time.perf_counter() - started, self.BOUND_SECONDS)
+        return result
+
+    def test_repeated_unclosed_comment_opener_is_fast(self) -> None:
+        self.timed("<!--" * (self.SIZE // 4))
+
+    def test_repeated_unclosed_ref_is_fast(self) -> None:
+        self.timed("<ref" * (self.SIZE // 4))
+
+    def test_repeated_ref_openers_with_gt_are_fast(self) -> None:
+        self.timed("<ref a>" * (self.SIZE // 7))
+
+    def test_equals_then_long_space_run_is_fast(self) -> None:
+        self.timed("=" + " " * (self.SIZE - 1))
+
+    def test_deep_braces_are_fast_and_refused(self) -> None:
+        self.assertEqual(self.timed("{{" * 500_000 + "}}" * 500_000), ["unlabelled"])
+
+    def test_nesting_at_the_cap_passes(self) -> None:
+        depth = label_lint.MAX_TEMPLATE_DEPTH
+        self.assertEqual(codes(GOOD + "{{a|" * depth + "x" + "}}" * depth), [])
+
+    def test_nesting_over_the_cap_refuses(self) -> None:
+        depth = label_lint.MAX_TEMPLATE_DEPTH + 1
+        self.assertEqual(codes(GOOD + "{{a|" * depth + "}}" * depth), ["unlabelled"])
 
 
 def _load_check_labels():

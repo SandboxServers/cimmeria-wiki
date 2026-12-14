@@ -17,6 +17,9 @@ The word rules (seed wording, hedges, the lore heading) match normalised text: e
 and quote markup removed, format characters dropped, look-alike letters folded. Only Provenance and
 AI-drafted calls are hidden from those rules; other templates stay visible.
 
+Cost: every scan is linear in the page length (no backtracking patterns over page text). Template nesting
+deeper than MAX_TEMPLATE_DEPTH refuses the page as unlabelled.
+
 Pure functions only: no network, no file access, no writes.
 """
 
@@ -48,9 +51,9 @@ FIX_NOTES = {
     "lore": "agent lore as canon",
 }
 
-_COMMENT = re.compile(r"<!--.*?-->", re.S)
 _TEMPLATE_TOKEN = re.compile(r"\{\{|\}\}")
-_REF = re.compile(r"<ref\b[^>]*?(?<!/)>.*?</ref\s*>", re.S | re.I)
+# Template calls nested deeper than this refuse the page (as unlabelled), so the spans stay small.
+MAX_TEMPLATE_DEPTH = 40
 _TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9]*(?:\s[^<>]*)?/?>")
 _QUOTES = re.compile(r"'{2,}")
 # Cyrillic and Greek letters that look like Latin ones; folded before the word rules run.
@@ -63,7 +66,7 @@ _LOOKALIKES = {
 }
 _CONFUSABLES = str.maketrans(_LOOKALIKES)
 _GAP = re.compile(r"[ \t]*")
-_HEADING = re.compile(r"^(={1,6})[ \t]*(.+?)[ \t]*\1[ \t]*$", re.M)
+_HEADING = re.compile(r"^(={1,6})(.*)\1[ \t]*$", re.M)
 _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _RELEASE = re.compile(r"\bv\d+(?:\.\d+)+\b|\brelease\s+v?\d[\w.\-]*", re.I)
 _HEDGE = re.compile(r"\b(?:currently|recently)\b", re.I)
@@ -84,16 +87,22 @@ class Call:
     end: int
 
 
-def _spans(text: str) -> list[tuple[int, int, str]]:
-    """(start, end, body) of every {{...}} pair, nested pairs included. Unmatched braces are ignored."""
-    spans: list[tuple[int, int, str]] = []
+class NestingTooDeep(ValueError):
+    """Raised when template calls nest deeper than MAX_TEMPLATE_DEPTH. lint_page refuses such a page."""
+
+
+def _spans(text: str) -> list[tuple[int, int]]:
+    """(start, end) of every {{...}} pair, nested pairs included. Unmatched closing braces are ignored; an
+    unmatched opening brace counts toward the depth cap. Bodies are sliced only where a call is read."""
+    spans: list[tuple[int, int]] = []
     stack: list[int] = []
     for token in _TEMPLATE_TOKEN.finditer(text):
         if token.group() == "{{":
+            if len(stack) >= MAX_TEMPLATE_DEPTH:
+                raise NestingTooDeep(f"template nesting deeper than {MAX_TEMPLATE_DEPTH}")
             stack.append(token.start())
         elif stack:
-            start = stack.pop()
-            spans.append((start, token.end(), text[start + 2:token.start()]))
+            spans.append((stack.pop(), token.end()))
     return spans
 
 
@@ -137,8 +146,8 @@ def _same_name(name: str, canonical: str) -> bool:
 def calls(text: str) -> list[Call]:
     """Every template call in text, nested calls included, with named parameters."""
     found: list[Call] = []
-    for start, end, body in _spans(text):
-        parts = _split_top(body)
+    for start, end in _spans(text):
+        parts = _split_top(text[start + 2:end - 2])
         params: dict[str, str] = {}
         for part in parts[1:]:
             key, sep, value = part.partition("=")
@@ -194,6 +203,55 @@ class _Covered:
         return k >= 0 and index < self._ends[k]
 
 
+def _strip_comments(text: str) -> str:
+    """Text with each <!-- ... --> removed. Linear: a comment is closed by the first --> after its opener, and
+    no closer is searched for twice. (An unterminated comment is kept here; see lint_page.)"""
+    parts: list[str] = []
+    pos = 0
+    while True:
+        start = text.find("<!--", pos)
+        if start < 0:
+            break
+        end = text.find("-->", start + 4)
+        if end < 0:
+            break
+        parts.append(text[pos:start])
+        pos = end + 3
+    parts.append(text[pos:])
+    return "".join(parts)
+
+
+def _element_spans(text: str, names: tuple[str, ...]) -> list[tuple[int, int]]:
+    """(start, end) of each <name ...>...</name> element for the lowercase names, in order and disjoint. Linear:
+    an opening tag with no '>' after it, or with no closing tag of its name, is not an element; a self-closing
+    opening tag is not an element; the body of an element is not searched for further elements."""
+    alternatives = "|".join(names)
+    closes: dict[str, list[tuple[int, int]]] = {name: [] for name in names}
+    for match in re.finditer(rf"</({alternatives})\s*>", text, re.I):
+        closes[match.group(1).lower()].append((match.start(), match.end()))
+    close_starts = {name: [start for start, _ in found] for name, found in closes.items()}
+    spans: list[tuple[int, int]] = []
+    last_end = 0
+    gt = -1
+    for match in re.finditer(rf"<({alternatives})\b", text, re.I):
+        if match.start() < last_end:
+            continue
+        if gt < match.end():
+            # The first '>' at or after an opener also ends every opener before it, so it is found once.
+            gt = text.find(">", match.end())
+            if gt < 0:
+                break
+        if text[gt - 1] == "/":
+            continue
+        name = match.group(1).lower()
+        index = bisect.bisect_left(close_starts[name], gt + 1)
+        if index == len(close_starts[name]):
+            continue
+        last_end = closes[name][index][1]
+        spans.append((match.start(), last_end))
+    return spans
+
+
 def _after_labels(text: str, cut: int, spans: Mapping[int, int]) -> int:
     """Move a cut past any template calls that follow it, so a label stays with the sentence before."""
     while True:
@@ -216,8 +274,8 @@ def _paragraphs(text: str) -> list[list[str]]:
     """Paragraphs of heuristic sentence pieces. A blank line or a list, heading or table line starts a
     paragraph; a single newline does not. Cuts never fall inside a template call or a ref block."""
     spans = _spans(text)
-    covered = _Covered([*((start, end) for start, end, _ in spans), *(match.span() for match in _REF.finditer(text))])
-    ends = {start: end for start, end, _ in spans}
+    covered = _Covered([*spans, *_element_spans(text, ("ref",))])
+    ends = dict(spans)
     block: set[int] = set()
     cuts: set[int] = set()
     line_start = 0
@@ -316,10 +374,18 @@ def _malformed(found: Sequence[Call]) -> bool:
 
 
 def lint_page(title: str, text: str, sources: Sequence[Mapping[str, object]] = ()) -> list[str]:
-    """Reason codes that refuse the page, in RULE_ORDER. title and sources come from the sidecar."""
-    body = _COMMENT.sub("", text.replace("\r\n", "\n"))
+    """Reason codes that refuse the page, in RULE_ORDER. title and sources come from the sidecar. A page nested
+    deeper than MAX_TEMPLATE_DEPTH is refused as unlabelled: its labels cannot be read reliably."""
+    try:
+        return _lint(title, text, sources)
+    except NestingTooDeep:
+        return ["unlabelled"]
+
+
+def _lint(title: str, text: str, sources: Sequence[Mapping[str, object]]) -> list[str]:
+    body = _strip_comments(text.replace("\r\n", "\n"))
     found = calls(body)
-    heading_matches = list(_HEADING.finditer(body))
+    heading_matches = [match for match in _HEADING.finditer(body) if match.group(2)]
     first_heading = heading_matches[0].start() if heading_matches else None
     headings = [normalise(match.group(2)).strip().casefold() for match in heading_matches]
     failed: set[str] = set()
