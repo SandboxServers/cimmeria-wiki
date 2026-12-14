@@ -60,11 +60,7 @@ jobs:
           rm -rf "$stage"
           mkdir -p "$stage"
           cp stack/release/Dockerfile.release "$stage/Dockerfile.release"
-          if [ -f stack/release/bundle.json ]; then
-            cp stack/release/bundle.json "$stage/bundle.json"
-          else
-            PYTHONPATH=. python3 -c 'import sys; from wikilib.canonical import canonical_bytes; sys.stdout.buffer.write(canonical_bytes({"pages": {}}))' > "$stage/bundle.json"
-          fi
+          bundle_sha=$(PYTHONPATH=. python3 -m wikilib.bundle build --out "$stage/bundle.json")
           if [ -f stack/release/data-export.json ]; then
             cp stack/release/data-export.json "$stage/data-export.json"
           else
@@ -75,7 +71,7 @@ jobs:
           fi
           {
             echo "dir=$stage"
-            echo "bundle_sha=$(sha256sum "$stage/bundle.json" | cut -d' ' -f1)"
+            echo "bundle_sha=$bundle_sha"
             echo "data_sha=$(sha256sum "$stage/data-export.json" | cut -d' ' -f1)"
             echo "data_version=$(jq -r .version "$stage/data-export.json")"
             echo "needs_update_php=$NEEDS_UPDATE_PHP"
