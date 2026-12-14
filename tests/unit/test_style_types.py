@@ -43,6 +43,12 @@ EXPECTED = {
 }
 TEMPLATE_CALL = re.compile(r"\{\{\s*([^|{}\n]+?)\s*(?=\||\}\})")
 PROVENANCE_ARG = re.compile(r"\{\{Provenance\|(status|tier)=([^|{}\n]*)")
+INFOBOX_CALL = re.compile(r"\{\{Infobox/[^{}\n]*\}\}")
+# Infobox status= takes a page status label; evidence= takes a tier label (see game-system.md, policy-and-help.md).
+INFOBOX_ARG = re.compile(r"\|(status|evidence)=([^|{}\n]*)")
+# Every named argument of every template call, in prose and fenced blocks alike.
+TEMPLATE_BODY = re.compile(r"\{\{([^{}\n]*)\}\}")
+JSON_LABEL = re.compile(r'"(?:status|tier|evidence)"\s*:\s*"([^"\n]*)"')
 COMMIT_ARG = re.compile(r"commit=([^|{}\n]*)")
 HEX40 = re.compile(r"[0-9a-f]{40}")
 # Placeholders in interface-form text, such as status=... or status=<label>. They name a slot, not a label.
@@ -82,6 +88,25 @@ def _fenced(text: str, lang: str) -> list[str]:
 
 def _spans(text: str) -> list[str]:
     return re.findall(r"`([^`\n]+)`", text)
+
+
+def _label_candidates(text: str) -> list[str]:
+    """Label-like values in a page: backtick spans, status/tier/evidence arguments of template calls, and JSON labels.
+
+    Covers prose and fenced code blocks alike, so a misspelling inside a worked example is caught too.
+    """
+    values = [value for body in TEMPLATE_BODY.findall(text) for value in _named_values(body)]
+    return _spans(text) + values + JSON_LABEL.findall(text)
+
+
+def _named_values(body: str) -> list[str]:
+    """Values of the key=value arguments in one template body such as 'Infobox/X|status=A|evidence=B'."""
+    out = []
+    for arg in body.split("|")[1:]:
+        key, sep, value = arg.partition("=")
+        if sep and key.strip() in ("status", "tier", "evidence"):
+            out.append(value.strip())
+    return out
 
 
 class TypeHeadings(unittest.TestCase):
@@ -146,8 +171,8 @@ class LabelsAndTemplates(unittest.TestCase):
         for page in _type_pages():
             with self.subTest(page=page.name):
                 bad = []
-                for span in _spans(_read(page)):
-                    if span in known:
+                for span in _label_candidates(_read(page)):
+                    if span in known or PLACEHOLDER.fullmatch(span):
                         continue
                     near = difflib.get_close_matches(span, sorted(known), n=1, cutoff=0.8)
                     if near:
@@ -181,6 +206,20 @@ class LabelsAndTemplates(unittest.TestCase):
                         continue
                     allowed = status if kind == "status" else tiers
                     self.assertIn(value, allowed)
+
+    def test_infobox_values_are_exact_labels(self):
+        tiers, status = _labels()
+        allowed = {"status": status, "evidence": tiers}
+        checked = 0
+        for page in _type_pages():
+            with self.subTest(page=page.name):
+                for call in INFOBOX_CALL.findall(_read(page)):
+                    for kind, value in INFOBOX_ARG.findall(call):
+                        if PLACEHOLDER.fullmatch(value):
+                            continue
+                        checked += 1
+                        self.assertIn(value, allowed[kind])
+        self.assertGreater(checked, 0)
 
 
 class TypeSize(unittest.TestCase):
