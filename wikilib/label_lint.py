@@ -72,8 +72,9 @@ _HTML_HEADING = re.compile(r"<h[1-6]\b[^>\n]{0,200}>", re.I)
 _HTML_HEADING_CLOSE = re.compile(r"</h[1-6]", re.I)
 _HEADING_TEXT_LIMIT = 300
 _LINK = re.compile(r"\[\[(?:[^\[\]|\n]*\|)?([^\[\]|\n]*)\]\]")
-_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
-_RELEASE = re.compile(r"\bv\d+(?:\.\d+)+\b|\brelease\s+v?\d[\w.\-]*", re.I)
+# ASCII digits only: a date written in other digits is not a date for the undated rule.
+_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b", re.ASCII)
+_RELEASE = re.compile(r"\bv\d+(?:\.\d+)+\b|\brelease\s+v?\d[\w.\-]*", re.I | re.ASCII)
 _HEDGE = re.compile(r"\b(?:currently|recently)\b", re.I)
 _SEED_WORDS = re.compile(r"\b(?:original|retail|shipped|2009)\b|\bgame['’]s own data\b", re.I)
 _BLOCK_START = frozenset("*#:;=!|")

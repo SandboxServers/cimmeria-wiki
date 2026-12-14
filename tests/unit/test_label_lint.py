@@ -261,6 +261,15 @@ class UndatedRuleTest(unittest.TestCase):
         text = GOOD.replace("as of 2026-12-05 grants", "grants")
         self.assertEqual(codes(text), ["undated"])
 
+    def test_non_ascii_digit_date_does_not_satisfy_the_rule(self) -> None:
+        # Fullwidth digits in the date read as digits to \d, so the ASCII-only pattern must refuse them.
+        self.assertEqual(codes(GOOD.replace("2026-12-05", "２０２６-１２-０５")), ["undated"])
+        self.assertEqual(codes(GOOD.replace("2026-12-05", "٢٠٢٦-١٢-٠٥")), ["undated"])
+
+    def test_non_ascii_digit_release_tag_does_not_satisfy_the_rule(self) -> None:
+        text = GOOD.replace("as of 2026-12-05", "in release v１.４.２")
+        self.assertEqual(codes(text), ["undated"])
+
 
 class LoreRuleTest(unittest.TestCase):
     def test_lore_page_without_lore_banner_refuses(self) -> None:
