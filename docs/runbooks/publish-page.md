@@ -39,6 +39,7 @@ Only a human runs the `publish` subcommand. No agent runs it, sets, reads or inh
 - `timeout`: the save may or may not have happened. Rerun the same command. The publisher's retry scan returns `already-published` when the save went through.
 - `unexpected`: an error outside the page checks, such as a refused link under `pages/` or an OS error. Exit 1. Do not retry in a loop; a human reads the cause.
 - `api:<code>`: MediaWiki refused the save. Read the code. Do not retry in a loop.
+- `labels:<code>`: the label lint (LR-56, `wikilib/label_lint.py`) refused the page before any network call. `<code>` is one of `status`, `notice`, `unlabelled`, `uncited`, `seed-wording`, `undated` or `lore`, and the matching fix note is in `docs/style/labels.md`. Fix the page text by pull request (reword the sentence; an exemption marker in the page is ignored) and start again from step 1. The lint is a floor: a pass is not a fact check, a style review or an approval.
 
 ## Known limitation: secret-shaped names
 
