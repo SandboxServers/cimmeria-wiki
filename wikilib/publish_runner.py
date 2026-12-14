@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlsplit
 
+from wikilib.label_lint import lint_page
 from wikilib.mwapi import ApiError, MwApi
 from wikilib.page_files import PageFile, PageRefused, check_one, check_tree, load_page, read_page, text_hash
 from wikilib.publisher import PublishRefused, publish
@@ -153,10 +154,34 @@ def check_account(info: Mapping[str, Any]) -> None:
         raise PageRefused("account")
 
 
+def label_reason(page: PageFile) -> str | None:
+    """The first label-lint code for a loaded page as a reason (labels:<code>), or None (LR-56).
+
+    Offline and pure. The page text is read here and never returned or printed."""
+    codes = lint_page(page.sidecar.title, page.raw.decode("utf-8"), page.sidecar.sources)
+    return f"labels:{codes[0]}" if codes else None
+
+
+def check_labels(page: PageFile) -> None:
+    """Refuse with labels:<code> before any network call when the label lint finds a defect."""
+    reason = label_reason(page)
+    if reason is not None:
+        raise PageRefused(reason)
+
+
+def _labels_at(path: str | Path, root: Path) -> str | None:
+    """Label-lint reason for one page file, or the refusal reason if the page cannot be loaded."""
+    try:
+        return label_reason(load_page(path, root))
+    except PageRefused as err:
+        return err.reason
+
+
 def _send(page: PageFile, options: Mapping[str, str], env: Mapping[str, str],
           api_factory: ApiFactory, digest: str) -> tuple[int, dict]:
-    """Confirm, log in, check the account and call publish() once. Returns (exit code, line)."""
+    """Confirm, lint the labels, log in, check the account and call publish() once. Returns (exit code, line)."""
     confirm(page, options)
+    check_labels(page)
     url, login, bot_value = config_from_env(env)
     api = api_factory(url)
     try:
@@ -206,9 +231,13 @@ def run_check(target: str, pages: Path) -> tuple[int, list[dict]]:
     path) gives one unexpected error line and exit 1, so the output stays one JSON line."""
     try:
         if Path(target).is_dir():
-            rows = check_tree(Path(target))
+            root = Path(os.path.abspath(target))
+            rows = [(shown, title, reason if reason is not None or not shown.endswith(".wiki")
+                     else _labels_at(root / shown, root))
+                    for shown, title, reason in check_tree(root)]
         else:
-            rows = [check_one(target, pages)]
+            shown, title, reason = check_one(target, pages)
+            rows = [(shown, title, reason if reason is not None else _labels_at(target, pages))]
     except (PageRefused, OSError, ValueError):
         return 1, [result_line(None, "error", None, None, "unexpected")]
     lines = [result_line(title, "refused" if reason else "ok", None, None, reason, path=shown)

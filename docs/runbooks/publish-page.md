@@ -39,6 +39,9 @@ Only a human runs the `publish` subcommand. No agent runs it, sets, reads or inh
 - `timeout`: the save may or may not have happened. Rerun the same command. The publisher's retry scan returns `already-published` when the save went through.
 - `unexpected`: an error outside the page checks, such as a refused link under `pages/` or an OS error. Exit 1. Do not retry in a loop; a human reads the cause.
 - `api:<code>`: MediaWiki refused the save. Read the code. Do not retry in a loop.
+- `labels:<code>`: the label lint (LR-56, `wikilib/label_lint.py`) refused the page before any network call. `<code>` is one of `status`, `notice`, `unlabelled`, `uncited`, `seed-wording`, `undated` or `lore`, and the matching fix note is in `docs/style/labels.md`. Fix the page text by pull request (reword the sentence; an exemption marker in the page is ignored) and start again from step 1. The lint is a floor: a pass is not a fact check, a style review or an approval.
+
+The label lint reads at most 40 levels of nested templates. A page nested deeper than that is refused as `labels:unlabelled`, because its labels cannot be read reliably; reduce the nesting in the page and start again from step 1. An element that is opened and never closed, such as `<nowiki>` or `<pre>`, is treated as literal text, as MediaWiki does, so the text after it is checked as prose. An unterminated `<!--` comment runs to the end of the page, so labels after it do not count.
 
 ## Known limitation: secret-shaped names
 
